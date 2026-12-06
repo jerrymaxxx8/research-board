@@ -1,0 +1,148 @@
+{
+  "decisions": [
+    {
+      "id": "f",
+      "title": "梯度累积时，中间那些小批的梯度要不要每次都跨卡同步",
+      "category": "架构",
+      "urgency": "now",
+      "timing": "第 3 小步（现在）",
+      "status": "open",
+      "stage_ref": "2d-2 ③",
+      "source_ai": "Claude",
+      "blocks": "阻塞 2d-2 ③ 真数据分片 + 梯度累积编码",
+      "fallback": "若暂不定，默认按方案 1（每小步同步）实现，代码最简洁、显存零增长",
+      "context": "有效 batch 128 = 卡数 × 每卡 1 条 × 累积步数。每张卡连续算多个 micro-batch 后再执行一次 optimizer.step。",
+      "rationale": "查过 PyTorch FSDP2 源码：调用 model.set_requires_gradient_sync(False) 虽可跳过中间 AllReduce 通信，但 FSDP2 无法释放完整梯度分片，导致每张卡常驻一整份 fp32 完整梯度（1.5B × 4B ≈ 5.76 GiB）。2 卡实测已有峰值 14.42 GiB，叠加后将逼近 20+ GiB，3090 (24G) 极易在长序列样本上 OOM。而 Open R1 使用 DeepSpeed ZeRO-3 同样默认每小步同步，且第 2 小步实测 2.7s/step 已含同步耗时。",
+      "options": [
+        {
+          "key": "1",
+          "label": "每个小步都同步",
+          "recommended": true,
+          "summary": "与 Open R1 (ZeRO-3) 行为一致，显存和当前 14.42 GiB 持平，代码改动最少。",
+          "cost": "每步约 2.7s（已含同步）· 额外显存 0 GiB"
+        },
+        {
+          "key": "2",
+          "label": "只在最后一个小步同步",
+          "recommended": false,
+          "summary": "省掉中间通信，但需调用 set_requires_gradient_sync(False) 并承担高显存风险。",
+          "cost": "每卡多占 5.76 GiB fp32 梯度 · 2 卡峰值逼近 ~20 GiB"
+        }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "g",
+      "title": "基线评测的每题明细目录被误清，要不要重跑",
+      "category": "评测",
+      "urgency": "stage",
+      "timing": "2d-3 之前",
+      "status": "open",
+      "stage_ref": "2d-1 / 2d-3",
+      "source_ai": "Claude",
+      "blocks": "不阻塞当前训练，但影响 2d-3 逐题对比 SFT 前后涨跌",
+      "fallback": "仅用已保存的汇总分（52.4% / 63.6%）做粗略对比",
+      "context": "11-29 跑完的三个基线位于 outputs/r1-distill/eval/，11-29 至 12-01 间整个目录被清空，汇总数字留存但每道题的生成与判分丢失。",
+      "rationale": "32768 长上下文基线仅用于交叉验证官方报告的 83.9% 评测脚本可信度，已达目的无需重跑；而两个 4096 基线单卡各只需约 10 分钟，重跑后即可在 2d-3 做精确的题级 McNemar / Bad Case 对比。",
+      "options": [
+        {
+          "key": "1",
+          "label": "重跑两个 4096 基线",
+          "recommended": true,
+          "summary": "保留逐题明细，便于 2d-3 定位 SFT 后到底改对了哪些题；跳过 32768 长上下文基线。",
+          "cost": "单卡约 20 分钟总计 · 立刻补齐可复现归档"
+        },
+        {
+          "key": "2",
+          "label": "不重跑，仅对比汇总分",
+          "recommended": false,
+          "summary": "省 20 分钟算力，但后续无法做逐题 Bad Case 对照分析。",
+          "cost": "0 分钟 · 损失题级可追溯性"
+        },
+        {
+          "key": "3",
+          "label": "三个基线全部重跑",
+          "recommended": false,
+          "summary": "连同 32768 长上下文基线一起补全明细。",
+          "cost": "单卡约 50 分钟"
+        }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "a",
+      "title": "SFT loss 按全局 batch token 平均还是按样本平均",
+      "category": "超参",
+      "urgency": "next",
+      "timing": "第 4 小步之前",
+      "status": "open",
+      "stage_ref": "2d-2 ④",
+      "source_ai": "Claude",
+      "blocks": "第 4 小步梯度缩放系数实现",
+      "fallback": "默认按全局有效 response token 总数归一化",
+      "context": "长推理链样本长度差异悬殊（200 到 4096 token），按样本平均会放大短答案权重。",
+      "rationale": "在梯度累积与多卡 FSDP 场景下，先在各卡求 response token 的 loss 总和与 token 数，跨卡 AllReduce 归一化可避免短样本主导梯度。",
+      "options": [
+        {
+          "key": "1",
+          "label": "按全局 response token 总数平均",
+          "recommended": true,
+          "summary": "每个推理 token 等权重，与主流长 CoT 蒸馏做法一致。",
+          "cost": "需多做 1 次标量 AllReduce（耗时可忽略）"
+        },
+        {
+          "key": "2",
+          "label": "按单条样本平均后再均分",
+          "recommended": false,
+          "summary": "实现最简单，但短题权重偏高。",
+          "cost": "实现 2 行 · 长题收敛可能偏慢"
+        }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "h",
+      "title": "梯度裁剪阈值 0.2 是否偏保守",
+      "category": "超参",
+      "urgency": "later",
+      "timing": "第 6 小步跑完之后（以后再定）",
+      "status": "open",
+      "stage_ref": "2d-2 ⑥",
+      "source_ai": "Claude",
+      "blocks": "不阻塞当前开发",
+      "fallback": "小规模试跑先记 grad_norm 分布曲线再评估",
+      "context": "常见 SFT 用 1.0，部分长 CoT 蒸馏用 0.2~0.5，需等小试跑出真实 grad_norm 统计再拍板。",
+      "rationale": "",
+      "options": [
+        { "key": "1", "label": "先保持 1.0 并记录每步 grad_norm", "recommended": true, "summary": "先观察无过度裁剪时的梯度分布。", "cost": "0 额外开销" },
+        { "key": "2", "label": "直接收紧到 0.2", "recommended": false, "summary": "防长样本梯度爆炸，但可能拖慢前期下降速度。", "cost": "需多观察 loss 曲线" }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "p0",
+      "title": "手写并行训练框架选 FSDP2 还是手写 ZeRO-1",
+      "category": "架构",
+      "urgency": "now",
+      "timing": "2d-2 启动前",
+      "status": "resolved",
+      "stage_ref": "2d-2 ①",
+      "source_ai": "Claude",
+      "context": "4×3090 24GB 需兼顾教学理解与真实训练显存。",
+      "options": [
+        { "key": "1", "label": "PyTorch 原生 FSDP2 (fully_shard)", "recommended": true, "summary": "参数/梯度/优化器全分片，24G 稳跑 4096 序列。", "cost": "学习曲线适中" }
+      ],
+      "chosen": "1",
+      "resolved_at": "2026-12-01 16:40",
+      "resolution_note": "采用 FSDP2，先在 toy 模型验完切分再上 1.5B 真模型"
+    }
+  ]
+}

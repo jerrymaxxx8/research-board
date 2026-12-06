@@ -1,0 +1,37 @@
+{
+  "projects": [
+    {
+      "id": "cs336-r1",
+      "name": "CS336 · R1 蒸馏复现",
+      "category": "Coding / 微调",
+      "servers": ["gpu-3090"],
+      "archived": false,
+      "demo": true,
+      "board_dir": null,
+      "remote_board_dir": null,
+      "local_repo": "~/projects/cs336-r1"
+    },
+    {
+      "id": "sdft-paper",
+      "name": "SDFT 迁移与 DCD 消融实验",
+      "category": "论文实验",
+      "servers": ["gpu-3090", "gpu-a800"],
+      "archived": false,
+      "demo": true,
+      "board_dir": null,
+      "remote_board_dir": null,
+      "local_repo": "~/projects/sdft-dcd"
+    },
+    {
+      "id": "demo-archived",
+      "name": "指令微调数据清洗 v1",
+      "category": "数据管线",
+      "servers": [],
+      "archived": true,
+      "demo": true,
+      "board_dir": null,
+      "remote_board_dir": null,
+      "local_repo": "~/projects/data-clean-v1"
+    }
+  ]
+}

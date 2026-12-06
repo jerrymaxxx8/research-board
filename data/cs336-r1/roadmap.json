@@ -1,0 +1,60 @@
+{
+  "stages": [
+    {
+      "id": "1-2c",
+      "title": "数据准备、Loss 与过拟合自查 (1 / 2a / 2b / 2c)",
+      "status": "done",
+      "date": "11-24",
+      "summary_metric": "单 batch 过拟合 loss 2.70 → 0.005 · 4313 条 / 11.74M token",
+      "steps": [
+        { "id": "1", "title": "tokenize_prompt_and_output + get_response_log_probs", "status": "done", "date": "11-22", "metric": "单测全过" },
+        { "id": "2a", "title": "sft_loss 实现", "status": "done", "date": "11-22", "metric": "mask 校验通过" },
+        { "id": "2b", "title": "sft_train_step + 过拟合单个 batch 自查", "status": "done", "date": "11-22", "metric": "loss 2.70 → 0.005" },
+        { "id": "2c", "title": "数据加载：load_r1_sft_pairs", "status": "done", "date": "11-24", "metric": "4313 条，最长 4096 token，共 11.74M token" }
+      ]
+    },
+    {
+      "id": "2d-1",
+      "title": "环境准备与 MATH-500 评测基线",
+      "status": "done",
+      "date": "11-30",
+      "summary_metric": "52.4% / 63.6% / 85.0%（官方 83.9%，评测流程可信）",
+      "steps": [
+        { "id": "2d-0", "title": "服务器准备：模型、数据、环境", "status": "done", "date": "11-24", "metric": "PyTorch 2.5 + CUDA 12.1" },
+        { "id": "2d-1", "title": "MATH-500 评测脚本 + 三个基线", "status": "done", "date": "11-30", "metric": "52.4% / 63.6% / 85.0%" }
+      ]
+    },
+    {
+      "id": "2d-2",
+      "title": "手写 FSDP2 训练",
+      "status": "active",
+      "date": null,
+      "summary_metric": "2 卡峰值显存 14.42 GiB (在 optimizer.step 里)",
+      "redline_alert": "当前阻塞在第 ③ 小步：需确认梯度累积期间是否每次跨卡同步（待决定 f）",
+      "steps": [
+        { "id": "①", "title": "toy 模型：fully_shard 怎么切参数", "status": "done", "date": "12-01", "metric": "DTensor 分片形状核对一致" },
+        { "id": "②", "title": "真模型切分 + 显存账", "status": "done", "date": "12-02", "metric": "2 卡每卡峰值 14.42 GiB，2.7s/step" },
+        { "id": "③", "title": "真数据分片 + 梯度累积", "status": "active", "decision_ref": "f", "metric": "待拍板跨卡同步策略" },
+        { "id": "④", "title": "loss 按全局 batch 的 token 平均", "status": "todo", "decision_ref": "a" },
+        { "id": "⑤", "title": "学习率计划、梯度裁剪、日志、保存 checkpoint", "status": "todo" },
+        { "id": "⑥", "title": "小规模试跑 → 正式训练（4 卡约 3–5 小时）", "status": "todo" }
+      ]
+    },
+    {
+      "id": "2d-3",
+      "title": "评测 SFT 模型 (chat 模板)，对比 52.4% 与 63.6%",
+      "status": "todo",
+      "date": null,
+      "summary_metric": "计划重跑两个 4096 基线做逐题对照",
+      "steps": []
+    },
+    {
+      "id": "3-5",
+      "title": "GRPO 函数测试与蒸馏后 GRPO 探索",
+      "status": "todo",
+      "date": null,
+      "summary_metric": "后续阶段",
+      "steps": []
+    }
+  ]
+}

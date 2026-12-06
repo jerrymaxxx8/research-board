@@ -1,0 +1,41 @@
+{
+  "title": "SDFT 迁移与 DCD 消融实验",
+  "subtitle": "在 dev40 长论文评测集上迁移 SDFT S1，验证文章+答案输入与 KL 约束效果",
+  "category": "论文实验",
+  "goal": "验证 SDFT S1 在 dev40 全集上较基线稳定提点且显存可控",
+  "baseline_note": "DCD 基线 68.2%（旧结果已备份为 dcd_dev40.pre_s1.*）",
+  "current_stage": "S1-3",
+  "current_stage_desc": "dev40 全量训练（GPU 0/1，预计 6 小时）与消融核验",
+  "updated_at": "2026-12-06 09:56",
+  "updated_by": "Neon (xhigh)",
+  "alerts": [
+    {
+      "level": "orange",
+      "text": "dev40 论文最长 8.6k token，4 卡约 3 小时、2 卡约 6 小时；正式进表前务必核对是否有截断或 --limit。"
+    }
+  ],
+  "primary_metric": { "key": "dcd_score", "label": "DCD 得分", "unit": "%", "direction": "higher" },
+  "secondary_metrics": [
+    { "key": "kl", "label": "KL", "unit": "", "direction": "lower" },
+    { "key": "peak_vram_gb", "label": "峰值显存", "unit": "GB", "direction": "lower" }
+  ],
+  "metric_directions": {
+    "dcd_score": "higher",
+    "kl": "lower",
+    "loss": "lower",
+    "truncation_rate": "lower",
+    "peak_vram_gb": "lower"
+  },
+  "protocol": {
+    "summary": "dev40 完整 40 篇论文 · 无 --limit 截断 · lr=2e-5 · seed=42 · dtype=bf16 · git 工作区干净",
+    "rules": [
+      { "key": "dataset", "label": "评测集", "expected": "dev40", "severity": "red", "required": true },
+      { "key": "num_samples", "label": "论文篇数", "expected": 40, "severity": "red", "required": true },
+      { "key": "limit", "label": "样本截断(--limit)", "expected": null, "severity": "red", "required": true },
+      { "key": "lr", "label": "学习率 (lr)", "expected": 2e-5, "severity": "orange", "required": true },
+      { "key": "seed", "label": "随机种子 (seed)", "expected": 42, "severity": "orange", "required": true },
+      { "key": "dtype", "label": "计算精度", "expected": "bf16", "severity": "orange", "required": false },
+      { "key": "git_dirty", "label": "代码未提交脏状态", "expected": false, "severity": "yellow", "required": false }
+    ]
+  }
+}

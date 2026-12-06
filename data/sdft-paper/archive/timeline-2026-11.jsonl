@@ -1,0 +1,2 @@
+{"id":"tl-sd-arch-01","ts":"2026-11-26 14:20","actor":"用户","actor_type":"user","kind":"decision","transition":null,"text":"【11 月归档示例】确定 DCD 论文以 dev40 作为统一开发评测集，所有对比必须保留完整 40 篇结果备份。","meta":{"archive":"2026-11"}}
+{"id":"tl-sd-arch-02","ts":"2026-11-29 19:05","actor":"Claude","actor_type":"ai","kind":"experiment","transition":"基线建档","text":"【11 月归档示例】完成原始 DCD 基线复现并校验打分脚本一致性，得分 68.2%，归档为 pre_s1 参考线。","meta":{"archive":"2026-11","score":"68.2%"}}

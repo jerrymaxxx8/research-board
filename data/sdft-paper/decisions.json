@@ -1,0 +1,75 @@
+{
+  "decisions": [
+    {
+      "id": "d1",
+      "title": "dev40 跑完后，下一组消融优先测 KL 系数还是输入格式（文章+答案 vs 仅文章）",
+      "category": "论文",
+      "urgency": "now",
+      "timing": "dev40 评测出分后（现在定好接力脚本）",
+      "status": "open",
+      "stage_ref": "S1-4",
+      "source_ai": "Neon (xhigh)",
+      "blocks": "决定 A800 空闲 3 张卡今晚接力跑哪一组 Table 2 消融",
+      "fallback": "若暂不定，默认先跑 KL=0.1 / 0.2 / 0.5 三点扫描",
+      "context": "smoke 已验证 KL 从 0.77 稳降至 0.42；Lab-B 的 A800 目前有 3 张空卡，今晚可直接挂下一组论文消融实验。",
+      "rationale": "如果 S1 主结果在 dev40 相对基线 68.2% 提升超过 +3%，审稿人最先质疑的是 KL 敏感性（是否靠强 KL 退化成原模型）；而输入格式消融（仅文章 vs 文章+答案）可直接说明信号来源，两者都需进 Table 2，但 KL 扫描只需微调 1 个超参、最快出曲线。",
+      "options": [
+        {
+          "key": "1",
+          "label": "先跑 KL 系数敏感性消融 (0.1 / 0.2 / 0.5)",
+          "recommended": true,
+          "summary": "改动最小，直接复用当前 S1 脚本在 A800 三卡并行，今晚一晚出全曲线。",
+          "cost": "A800 3 卡并行约 2.5 小时 · 零代码改动"
+        },
+        {
+          "key": "2",
+          "label": "先跑输入格式消融（去掉答案，仅保留文章）",
+          "recommended": false,
+          "summary": "验证“答案引导信号”的独立贡献，需额外写一份数据构造分支。",
+          "cost": "需改数据脚本约 20 分钟 + A800 2 卡约 3 小时"
+        }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "d2",
+      "title": "96 个 smoke 样本中有 2 个在 256 token 处截断，正式评测要不要放宽到 512",
+      "category": "评测",
+      "urgency": "stage",
+      "timing": "正式评测打分前",
+      "status": "open",
+      "stage_ref": "S1-3",
+      "source_ai": "Neon (xhigh)",
+      "blocks": "影响 score_dcd 最终打分上限与基线公平性",
+      "fallback": "严格维持 256 与旧基线保持 100% 同口径对比",
+      "context": "smoke 发现 2/96 (2.1%) 样本被 256 截断，无 endoftext 异常；但旧基线 dcd_dev40.pre_s1 是在 max_new_tokens=256 下跑的。",
+      "rationale": "若改 512 必须同步重跑基线，否则 Table 1 对比口径不公；2.1% 截断率很低，先保公平口径出主表，附录再补 512 对比更稳妥。",
+      "options": [
+        { "key": "1", "label": "保持 256 与基线同口径", "recommended": true, "summary": "保证 Table 1 严格公平对照，无需重跑旧基线。", "cost": "0 额外算力" },
+        { "key": "2", "label": "放宽到 512 并重跑基线", "recommended": false, "summary": "消除全部 2.1% 截断，但需重跑全套基线。", "cost": "多花 1.5 小时重跑基线" }
+      ],
+      "chosen": null,
+      "resolved_at": null,
+      "resolution_note": null
+    },
+    {
+      "id": "d0",
+      "title": "是否先写完整论证记录，还是直接迁移 SDFT 看能否 work",
+      "category": "架构",
+      "urgency": "now",
+      "timing": "S1 启动前",
+      "status": "resolved",
+      "stage_ref": "S1-1",
+      "source_ai": "Neon (xhigh)",
+      "context": "快速验证思路可行性优先。",
+      "options": [
+        { "key": "1", "label": "先不做论证记录，直接迁移 SDFT 验证", "recommended": true, "summary": "快速过单测和 smoke 看信号。", "cost": "最快闭环" }
+      ],
+      "chosen": "1",
+      "resolved_at": "2026-12-05 21:23",
+      "resolution_note": "先验证 SDFT 能否 work，输入选「文章 + 答案」"
+    }
+  ]
+}

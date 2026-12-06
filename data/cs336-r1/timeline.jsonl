@@ -1,0 +1,5 @@
+{"id":"tl-cs-01","ts":"2026-11-24 18:10","actor":"Claude","actor_type":"ai","kind":"milestone","transition":null,"text":"完成数据加载 load_r1_sft_pairs 与单 batch 过拟合自查（loss 2.70 → 0.005），共 4313 条、11.74M token。","meta":{"commit":"8a30f11"}}
+{"id":"tl-cs-02","ts":"2026-11-30 16:50","actor":"Claude","actor_type":"ai","kind":"experiment","transition":"2d-1 完成","text":"MATH-500 三个基线评测跑完：52.4% (base 4k) / 63.6% (R1 4k) / 85.0% (R1 32k，与官方 83.9% 对齐，评测管线可信)。","meta":{"commit":"a7c91e2"}}
+{"id":"tl-cs-03","ts":"2026-12-01 16:40","actor":"用户","actor_type":"user","kind":"decision","transition":"待确认 → 进行中","text":"拍板采用 PyTorch 原生 FSDP2 手写分布式训练，先在 toy 模型验证切分再上 1.5B 真模型。","meta":{"decision":"p0"}}
+{"id":"tl-cs-04","ts":"2026-12-02 20:15","actor":"Claude","actor_type":"ai","kind":"milestone","transition":"2d-2 ② 完成","text":"1.5B 真模型 FSDP2 切分与显存账核对通过：2 卡每卡峰值 14.42 GiB（出现在 optimizer.step），单步约 2.7 秒。","meta":{"tmux":"fsdp_debug","vram":"14.42 GiB"}}
+{"id":"tl-cs-05","ts":"2026-12-06 21:30","actor":"Claude","actor_type":"ai","kind":"decision","transition":"阻塞 2d-2 ③","text":"发现梯度累积期间是否跳过跨卡同步存在 5.76 GiB 显存权衡，且 11-29 评测目录被误删；已生成待决定 f、g 等用户拍板。","meta":{"decisions":"f, g"}}

@@ -1,0 +1,47 @@
+{
+  "stages": [
+    {
+      "id": "S1-1",
+      "title": "按规格移植 SDFT S1 代码与 CPU 单元测试",
+      "status": "done",
+      "date": "12-05",
+      "summary_metric": "CPU 单测 19/19 通过 · 文件位于 s1_stage/",
+      "steps": [
+        { "id": "1", "title": "移植 sdft_train.py、run_s1.sh、score_dcd", "status": "done", "date": "12-05", "metric": "审核通过" },
+        { "id": "2", "title": "服务器 CPU 单元测试 19 项", "status": "done", "date": "12-05", "metric": "19/19 通过" }
+      ]
+    },
+    {
+      "id": "S1-2",
+      "title": "6 题 smoke 冒烟与显存/KL 门禁验收",
+      "status": "done",
+      "date": "12-05",
+      "summary_metric": "每篇 2.5m · 峰值显存 11.3GB · KL 0.77→0.42",
+      "steps": [
+        { "id": "1", "title": "tmux bp_s1_wait 等空卡自动接力", "status": "done", "date": "12-05", "metric": "端口 8441-8442" },
+        { "id": "2", "title": "smoke 23:41 跑通与质量核查", "status": "done", "date": "12-06", "metric": "无 endoftext，2/96 截断" }
+      ]
+    },
+    {
+      "id": "S1-3",
+      "title": "dev40 全量训练与评测打分",
+      "status": "active",
+      "date": null,
+      "summary_metric": "GPU 0/1 运行中 · 每步 15–18s · 显存 9.8GB",
+      "redline_alert": "旧结果表已备份为 dcd_dev40.pre_s1.*；注意检查未分析的 2 条远端新运行（含 1 条 OOM）",
+      "steps": [
+        { "id": "1", "title": "启动 dev40 全量训练 (tmux bp_s1_drv)", "status": "done", "date": "12-06", "metric": "预计 6 小时" },
+        { "id": "2", "title": "全量 40 篇评测与 score_dcd 打分", "status": "active", "decision_ref": "d2", "metric": "确认 256/512 口径" },
+        { "id": "3", "title": "分析结果并核对是否进 Table 1 主表", "status": "todo" }
+      ]
+    },
+    {
+      "id": "S1-4",
+      "title": "论文 Table 2 消融实验（KL 系数 / 输入格式）",
+      "status": "todo",
+      "date": null,
+      "summary_metric": "待决定 d1 定好先后顺序",
+      "steps": []
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "experiments": [
+    {
+      "id": "exp-r1-base-4096",
+      "run_id": "20261129_1500_base4096",
+      "name": "基础模型基线 (Qwen2.5-Math-1.5B)",
+      "key_change": "plain prompt · 未微调基线",
+      "run_type": "formal",
+      "is_baseline": true,
+      "paper_tag": "公平基线",
+      "status": "done",
+      "date": "2026-11-29 15:20",
+      "duration": "10m 12s",
+      "server": "gpu-3090",
+      "gpus": "0",
+      "tmux_session": "eval_base",
+      "metrics": {
+        "accuracy": 52.4,
+        "truncation_rate": 4.4,
+        "peak_vram_gb": 6.8,
+        "sec_per_sample": 1.22
+      },
+      "config": {
+        "model": {
+          "base_model": "Qwen2.5-Math-1.5B",
+          "finetune_mode": "none",
+          "dtype": "bf16",
+          "attention": "sdpa"
+        },
+        "hyperparams": {
+          "temperature": 0.6,
+          "top_p": 0.95,
+          "seed": 42,
+          "max_len": 4096
+        },
+        "data_eval": {
+          "dataset": "MATH-500",
+          "num_samples": 500,
+          "limit": null,
+          "prompt_template": "plain"
+        }
+      },
+      "repro": {
+        "command": "python eval_math.py --model Qwen/Qwen2.5-Math-1.5B --prompt plain --max_len 4096 --temp 0.6 --top_p 0.95 --seed 42",
+        "git_commit": "a7c91e2",
+        "git_dirty": false,
+        "data_path": "/data/datasets/MATH-500/test.jsonl",
+        "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261129_1500_base4096.log",
+        "result_path": "cs336/outputs/r1-distill/eval/base_4096/ (目录已丢失，见待决定 g)",
+        "backup_path": null
+      },
+      "notes": "11-29 完整 500 题基线；汇总分可信，但每题明细目录被误删。",
+      "error_tail": [],
+      "bad_cases": [
+        { "id": "MATH-104", "verdict": "wrong", "summary": "解方程中段符号翻转，最终输出 14 而标准答案为 -14" },
+        { "id": "MATH-319", "verdict": "wrong", "summary": "组合计数漏算边界条件，未触发长推理反思" }
+      ]
+    },
+    {
+      "id": "exp-r1-official-4096",
+      "run_id": "20261129_1540_r1_4096",
+      "name": "官方蒸馏模型 · 公平对照 (R1-Distill-1.5B)",
+      "key_change": "r1 prompt · 限制 4096 同长度",
+      "run_type": "formal",
+      "is_baseline": true,
+      "paper_tag": "目标参考",
+      "status": "done",
+      "date": "2026-11-29 15:40",
+      "duration": "11m 05s",
+      "server": "gpu-3090",
+      "gpus": "0",
+      "tmux_session": "eval_r1",
+      "metrics": {
+        "accuracy": 63.6,
+        "truncation_rate": 43.8,
+        "peak_vram_gb": 7.1,
+        "sec_per_sample": 1.33
+      },
+      "config": {
+        "model": {
+          "base_model": "DeepSeek-R1-Distill-Qwen-1.5B",
+          "finetune_mode": "official_sft",
+          "dtype": "bf16",
+          "attention": "sdpa"
+        },
+        "hyperparams": {
+          "temperature": 0.6,
+          "top_p": 0.95,
+          "seed": 42,
+          "max_len": 4096
+        },
+        "data_eval": {
+          "dataset": "MATH-500",
+          "num_samples": 500,
+          "limit": null,
+          "prompt_template": "r1"
+        }
+      },
+      "repro": {
+        "command": "python eval_math.py --model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B --prompt r1 --max_len 4096 --temp 0.6 --top_p 0.95 --seed 42",
+        "git_commit": "a7c91e2",
+        "git_dirty": false,
+        "data_path": "/data/datasets/MATH-500/test.jsonl",
+        "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261129_1540_r1_4096.log",
+        "result_path": "cs336/outputs/r1-distill/eval/r1_4096/ (明细丢失)",
+        "backup_path": null
+      },
+      "notes": "4096 上下文限制下截断率高达 43.8%，但准确率仍比未微调基线高 +11.2%。",
+      "error_tail": [],
+      "bad_cases": [
+        { "id": "MATH-088", "verdict": "wrong", "summary": "反复自我验算触发 4096 截断，未能输出最终 \\boxed{} 答案" }
+      ]
+    },
+    {
+      "id": "exp-r1-official-32k",
+      "run_id": "20261129_1610_r1_32768",
+      "name": "官方蒸馏模型 · 长上下文验证 (32768)",
+      "key_change": "放开 max_len=32768 校验评测管线",
+      "run_type": "formal",
+      "is_baseline": true,
+      "paper_tag": "管线验证",
+      "status": "done",
+      "date": "2026-11-29 16:10",
+      "duration": "29m 40s",
+      "server": "gpu-3090",
+      "gpus": "0",
+      "tmux_session": "eval_r1_32k",
+      "metrics": {
+        "accuracy": 85.0,
+        "truncation_rate": 4.6,
+        "peak_vram_gb": 11.4,
+        "sec_per_sample": 3.56
+      },
+      "config": {
+        "model": {
+          "base_model": "DeepSeek-R1-Distill-Qwen-1.5B",
+          "finetune_mode": "official_sft",
+          "dtype": "bf16",
+          "attention": "sdpa"
+        },
+        "hyperparams": {
+          "temperature": 0.6,
+          "top_p": 0.95,
+          "seed": 42,
+          "max_len": 32768
+        },
+        "data_eval": {
+          "dataset": "MATH-500",
+          "num_samples": 500,
+          "limit": null,
+          "prompt_template": "r1"
+        }
+      },
+      "repro": {
+        "command": "python eval_math.py --model deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B --prompt r1 --max_len 32768 --temp 0.6 --top_p 0.95 --seed 42",
+        "git_commit": "a7c91e2",
+        "git_dirty": false,
+        "data_path": "/data/datasets/MATH-500/test.jsonl",
+        "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261129_1610_r1_32768.log",
+        "result_path": "cs336/outputs/r1-distill/eval/r1_32k/ (明细丢失)",
+        "backup_path": null
+      },
+      "notes": "官方报告 83.9%，实测 85.0%，证明判分脚本可信。注意 max_len=32768 有意偏离 4096 公平对照上限。",
+      "error_tail": [],
+      "bad_cases": []
+    }
+  ]
+}

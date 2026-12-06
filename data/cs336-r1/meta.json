@@ -1,0 +1,42 @@
+{
+  "title": "CS336 · R1 蒸馏复现",
+  "subtitle": "Open R1 Step 1: 用 DeepSeek-R1 解题过程 SFT Qwen2.5-Math-1.5B，4×3090 手写 FSDP2，评测 MATH-500",
+  "category": "Coding / 微调",
+  "goal": "跑通手写 FSDP2 全流程并看到明显提升",
+  "baseline_note": "基线 52.4%，同条件下官方 R1-Distill-1.5B 为 63.6%",
+  "current_stage": "2d-2 ③",
+  "current_stage_desc": "真数据分片 + 梯度累积",
+  "updated_at": "2026-12-06 21:30",
+  "updated_by": "Claude",
+  "alerts": [
+    {
+      "level": "red",
+      "text": "Lab-A 服务器 /home 剩余 0.0 GB（严禁往 /home 写入缓存或 checkpoint）；且 11-29 评测每题明细目录被误清，见待决定 g。"
+    }
+  ],
+  "primary_metric": { "key": "accuracy", "label": "MATH-500 准确率", "unit": "%", "direction": "higher" },
+  "secondary_metrics": [
+    { "key": "truncation_rate", "label": "截断率", "unit": "%", "direction": "lower" },
+    { "key": "peak_vram_gb", "label": "峰值显存", "unit": "GB", "direction": "lower" }
+  ],
+  "metric_directions": {
+    "accuracy": "higher",
+    "truncation_rate": "lower",
+    "peak_vram_gb": "lower",
+    "sec_per_sample": "lower"
+  },
+  "protocol": {
+    "summary": "MATH-500 完整 500 题 · temp=0.6 · top_p=0.95 · seed=42 · max_len=4096 · bf16（带 --limit 的试跑不算正式成绩）",
+    "rules": [
+      { "key": "dataset", "label": "评测数据集", "expected": "MATH-500", "severity": "red", "required": true },
+      { "key": "num_samples", "label": "评测题数", "expected": 500, "severity": "red", "required": true },
+      { "key": "limit", "label": "样本截断(--limit)", "expected": null, "severity": "red", "required": true },
+      { "key": "temperature", "label": "Temperature", "expected": 0.6, "severity": "orange", "required": true },
+      { "key": "top_p", "label": "Top-p", "expected": 0.95, "severity": "orange", "required": true },
+      { "key": "seed", "label": "随机种子", "expected": 42, "severity": "orange", "required": true },
+      { "key": "max_len", "label": "最大长度", "expected": 4096, "severity": "orange", "required": true },
+      { "key": "dtype", "label": "计算精度", "expected": "bf16", "severity": "orange", "required": false },
+      { "key": "git_dirty", "label": "代码脏状态", "expected": false, "severity": "yellow", "required": false }
+    ]
+  }
+}

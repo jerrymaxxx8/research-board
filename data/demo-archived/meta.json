@@ -1,0 +1,13 @@
+{
+  "title": "指令微调数据清洗 v1",
+  "subtitle": "已归档示例：演示纯本机无服务器项目自动隐藏 GPU 区块，以及左下角已归档折叠区",
+  "category": "数据管线",
+  "goal": "清洗 50k 数学推理样本并去重至 4313 条高质量子集",
+  "baseline_note": "已完结归档",
+  "current_stage": "Done",
+  "current_stage_desc": "清洗管线验收完成并归档",
+  "updated_at": "2026-11-20 17:00",
+  "updated_by": "Claude",
+  "alerts": [],
+  "protocol": { "summary": "纯本地清洗任务", "rules": [] }
+}

@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 9999,
+  "remote_cooldown_sec": 15,
+  "remote_cache_flush_sec": 60,
+  "ssh_connect_timeout_sec": 4,
+  "ssh_total_timeout_sec": 8,
+  "data_dir": "data",
+  "cache_dir": ".cache",
+  "browser_app": "Microsoft Edge"
+}
