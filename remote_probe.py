@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Remote GPU/Disk/tmux/runs.jsonl probe with single compound SSH & throttled cache.
+"""Remote GPU / CPU / Disk / tmux / runs.jsonl probe (V2).
 
-100% Python 3.8+ standard library. Zero background threads or idle CPU.
+- 100% Python 3.8+ standard library, zero background threads or polling.
+- Single compound SSH round-trip per server (BatchMode=yes, strict timeouts).
+- Strict zero-write disk cache when meaningful state signature is unchanged.
+- GPU 3-state semantics: 'mine' (green), 'busy' (red), 'idle' (gray/unlit).
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import subprocess
 import threading
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 
 class RemoteProbeManager:
@@ -27,7 +30,6 @@ class RemoteProbeManager:
         self._lock = threading.Lock()
         self._mem_cache: Dict[str, Dict[str, Any]] = {}
         self._last_probe_ts: Dict[str, float] = {}
-        self._last_flush_ts: Dict[str, float] = {}
         self._last_flush_sig: Dict[str, str] = {}
 
     def _cache_path(self, server_id: str) -> str:
@@ -46,9 +48,17 @@ class RemoteProbeManager:
 
     @staticmethod
     def _cache_sig(payload: Dict[str, Any]) -> str:
+        """Signature excludes volatile timestamps/CPU ticks so unchanged polls do 0 disk writes."""
         sig_obj = {
             "online": payload.get("online"),
-            "disks": payload.get("disks"),
+            "disks": [
+                (d.get("mount"), d.get("avail_gb"), d.get("level"), d.get("primary"))
+                for d in payload.get("disks", [])
+            ],
+            "gpus": [
+                (g.get("index"), g.get("state"), g.get("owner_label"))
+                for g in payload.get("gpus", [])
+            ],
             "tmux": [s.get("name") for s in payload.get("tmux", [])],
             "runs": {
                 pid: [(r.get("run_id"), r.get("status"), r.get("live_status")) for r in runs]
@@ -60,7 +70,6 @@ class RemoteProbeManager:
     def _maybe_flush_cache(self, server_id: str, payload: Dict[str, Any]) -> None:
         path = self._cache_path(server_id)
         sig = self._cache_sig(payload)
-        now = time.time()
         with self._lock:
             prev_sig = self._last_flush_sig.get(server_id)
             if prev_sig is None and os.path.isfile(path):
@@ -71,7 +80,6 @@ class RemoteProbeManager:
             if sig == prev_sig and os.path.isfile(path):
                 return
             self._last_flush_sig[server_id] = sig
-            self._last_flush_ts[server_id] = now
 
         tmp = "{}.tmp.{}".format(path, os.getpid())
         try:
@@ -91,7 +99,6 @@ class RemoteProbeManager:
         projects_by_server: Dict[str, List[Dict[str, Any]]],
         force: bool = False,
     ) -> Dict[str, Dict[str, Any]]:
-        """Probe requested servers concurrently (only on-demand, zero polling)."""
         if not servers:
             return {}
         results: Dict[str, Dict[str, Any]] = {}
@@ -166,6 +173,7 @@ class RemoteProbeManager:
             "online": False,
             "cached": False,
             "mock": False,
+            "cpu_pct": None,
             "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "error": error_msg,
             "gpus": [],
@@ -190,12 +198,12 @@ class RemoteProbeManager:
         total_timeout = int(self.settings.get("ssh_total_timeout_sec", 8))
 
         mounts = [d.get("mount", "/") for d in server.get("disks", []) if d.get("mount")]
-        mount_cmd_parts = []
-        for m in mounts:
-            qm = shlex.quote(m)
-            mount_cmd_parts.append(
-                'printf "MOUNT:%s|" {0}; df -Pk {0} 2>/dev/null | tail -n 1 || echo "NA"'.format(qm)
+        mount_cmd_parts = [
+            'printf "MOUNT:%s|" {0}; df -Pk {0} 2>/dev/null | tail -n 1 || echo "NA"'.format(
+                shlex.quote(m)
             )
+            for m in mounts
+        ]
         disk_cmd = "; ".join(mount_cmd_parts) if mount_cmd_parts else "true"
 
         default_rdir = server.get("remote_board_dir") or "~/.research_board"
@@ -209,14 +217,24 @@ class RemoteProbeManager:
             else:
                 qpath = shlex.quote(runs_file)
             run_cmds.append(
-                'echo "PROJ:{0}"; if [ -f {1} ]; then tail -n 120 {1}; fi'.format(
-                    pid, qpath
-                )
+                'echo "PROJ:{0}"; if [ -f {1} ]; then tail -n 80 {1}; fi'.format(pid, qpath)
             )
         runs_section_cmd = "; ".join(run_cmds) if run_cmds else "true"
 
+        cpu_cmd = (
+            "if [ -r /proc/stat ]; then "
+            "awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8, $5+$6; exit}' /proc/stat; "
+            "sleep 0.15; "
+            "awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8, $5+$6; exit}' /proc/stat; "
+            "fi"
+        )
+
         compound_script = "\n".join(
             [
+                'echo "===RB_WHO==="',
+                "whoami 2>/dev/null || true",
+                'echo "===RB_CPU==="',
+                cpu_cmd,
                 'echo "===RB_GPU==="',
                 "nvidia-smi --query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits 2>/dev/null || true",
                 'echo "===RB_APPS==="',
@@ -272,6 +290,8 @@ class RemoteProbeManager:
         self, server: Dict[str, Any], raw: str
     ) -> Dict[str, Any]:
         sections: Dict[str, List[str]] = {
+            "WHO": [],
+            "CPU": [],
             "GPU": [],
             "APPS": [],
             "PS": [],
@@ -289,6 +309,21 @@ class RemoteProbeManager:
             if current is not None:
                 sections[current].append(line)
 
+        remote_user = (sections["WHO"][0].strip() if sections["WHO"] else "") or ""
+
+        # Parse overall CPU %
+        cpu_pct: Optional[int] = None
+        cpu_samples = [ln.strip().split() for ln in sections["CPU"] if len(ln.strip().split()) == 2]
+        if len(cpu_samples) >= 2:
+            try:
+                t1, i1 = int(cpu_samples[0][0]), int(cpu_samples[0][1])
+                t2, i2 = int(cpu_samples[1][0]), int(cpu_samples[1][1])
+                dt = max(1, t2 - t1)
+                di = max(0, i2 - i1)
+                cpu_pct = max(0, min(100, int(round((dt - di) * 100.0 / dt))))
+            except ValueError:
+                cpu_pct = None
+
         # Parse ps table: pid -> {user, elapsed_sec, args}
         ps_map: Dict[int, Dict[str, Any]] = {}
         for line in sections["PS"]:
@@ -301,101 +336,6 @@ class RemoteProbeManager:
                     "elapsed_sec": elapsed,
                     "args": parts[3] if len(parts) > 3 else "",
                 }
-
-        # Parse GPUs
-        gpus: List[Dict[str, Any]] = []
-        uuid_to_gpu: Dict[str, Dict[str, Any]] = {}
-        for line in sections["GPU"]:
-            cols = [c.strip() for c in line.split(",")]
-            if len(cols) < 6:
-                continue
-            try:
-                idx = int(cols[0])
-                mem_used_gb = round(float(cols[3]) / 1024.0, 1)
-                mem_total_gb = round(float(cols[4]) / 1024.0, 1)
-                util = int(float(cols[5]))
-            except ValueError:
-                continue
-            gobj = {
-                "index": idx,
-                "name": cols[2],
-                "mem_used_gb": mem_used_gb,
-                "mem_total_gb": mem_total_gb,
-                "util_pct": util,
-                "idle": mem_used_gb < 1.0 and util < 5,
-                "processes": [],
-            }
-            gpus.append(gobj)
-            uuid_to_gpu[cols[1]] = gobj
-
-        for line in sections["APPS"]:
-            cols = [c.strip() for c in line.split(",")]
-            if len(cols) < 4:
-                continue
-            gobj = uuid_to_gpu.get(cols[0])
-            if not gobj:
-                continue
-            pid = int(cols[1]) if cols[1].isdigit() else -1
-            mem_gb = 0.0
-            try:
-                mem_gb = round(float(cols[3]) / 1024.0, 1)
-            except ValueError:
-                pass
-            pinfo = ps_map.get(pid, {})
-            short_cmd = self._shorten_cmd(pinfo.get("args") or cols[2])
-            gobj["processes"].append(
-                {
-                    "pid": pid,
-                    "user": pinfo.get("user", "?"),
-                    "cmd": short_cmd,
-                    "elapsed": self._format_duration(pinfo.get("elapsed_sec", 0)),
-                    "mem_gb": mem_gb,
-                }
-            )
-            gobj["idle"] = False
-
-        # Parse Disks
-        disk_cfg_map = {d["mount"]: d for d in server.get("disks", []) if "mount" in d}
-        disks: List[Dict[str, Any]] = []
-        for line in sections["DISK"]:
-            if not line.startswith("MOUNT:"):
-                continue
-            head, _, rest = line.partition("|")
-            mount = head[6:]
-            cfg = disk_cfg_map.get(mount, {})
-            warn_gb = float(cfg.get("warn_gb", 50))
-            danger_gb = float(cfg.get("danger_gb", 10))
-            cols = rest.strip().split()
-            if len(cols) >= 5 and cols[1].isdigit() and cols[3].isdigit():
-                total_gb = round(int(cols[1]) / (1024.0 * 1024.0), 1)
-                avail_gb = round(int(cols[3]) / (1024.0 * 1024.0), 1)
-                used_pct = cols[4]
-                level = "ok"
-                if avail_gb <= danger_gb:
-                    level = "danger"
-                elif avail_gb <= warn_gb:
-                    level = "warn"
-                disks.append(
-                    {
-                        "mount": mount,
-                        "avail_gb": avail_gb,
-                        "total_gb": total_gb,
-                        "used_pct": used_pct,
-                        "level": level,
-                        "warn_gb": warn_gb,
-                        "danger_gb": danger_gb,
-                    }
-                )
-            else:
-                disks.append(
-                    {
-                        "mount": mount,
-                        "avail_gb": None,
-                        "total_gb": None,
-                        "used_pct": "N/A",
-                        "level": "unknown",
-                    }
-                )
 
         # Parse tmux
         tmux_list: List[Dict[str, Any]] = []
@@ -422,6 +362,7 @@ class RemoteProbeManager:
 
         # Parse runs.jsonl per project + live PID/tmux check
         runs_by_project: Dict[str, List[Dict[str, Any]]] = {}
+        active_pid_to_project: Dict[int, str] = {}
         cur_pid: Optional[str] = None
         merged_runs: Dict[str, Dict[str, Dict[str, Any]]] = {}
         for line in sections["RUNS"]:
@@ -441,6 +382,7 @@ class RemoteProbeManager:
             existing = merged_runs[cur_pid].get(rid, {})
             existing.update(rec)
             existing["server"] = server["id"]
+            existing["ssh_host"] = server.get("ssh_host", "")
             merged_runs[cur_pid][rid] = existing
 
         for pid, rmap in merged_runs.items():
@@ -453,11 +395,133 @@ class RemoteProbeManager:
                     tmux_alive = bool(rtmux) and rtmux in active_tmux_names
                     if not pid_alive and not tmux_alive:
                         r["live_status"] = "interrupted"
-                        r["live_warning"] = "PID 与 tmux 会话均已消失，疑似异常中断（只读检测，未篡改原记录）"
+                        r["live_warning"] = "PID 与 tmux 会话均已消失，疑似异常中断"
                     else:
                         r["live_status"] = "running"
+                        if isinstance(rpid, int):
+                            active_pid_to_project[rpid] = pid
             items.sort(key=lambda x: x.get("started_at", ""), reverse=True)
             runs_by_project[pid] = items
+
+        # Parse GPUs + compute 3-state ('idle' / 'mine' / 'busy')
+        gpus: List[Dict[str, Any]] = []
+        uuid_to_gpu: Dict[str, Dict[str, Any]] = {}
+        for line in sections["GPU"]:
+            cols = [c.strip() for c in line.split(",")]
+            if len(cols) < 6:
+                continue
+            try:
+                idx = int(cols[0])
+                mem_used_gb = round(float(cols[3]) / 1024.0, 1)
+                mem_total_gb = round(float(cols[4]) / 1024.0, 1)
+                util = int(float(cols[5]))
+            except ValueError:
+                continue
+            is_idle = mem_used_gb < 1.0 and util < 5
+            gobj: Dict[str, Any] = {
+                "index": idx,
+                "name": cols[2],
+                "mem_used_gb": mem_used_gb,
+                "mem_total_gb": mem_total_gb,
+                "util_pct": util,
+                "state": "idle" if is_idle else "busy",
+                "owner_label": "",
+                "owner_elapsed": "",
+                "project_id": None,
+                "processes": [],
+            }
+            gpus.append(gobj)
+            uuid_to_gpu[cols[1]] = gobj
+
+        for line in sections["APPS"]:
+            cols = [c.strip() for c in line.split(",")]
+            if len(cols) < 4:
+                continue
+            gobj = uuid_to_gpu.get(cols[0])
+            if not gobj:
+                continue
+            pid = int(cols[1]) if cols[1].isdigit() else -1
+            mem_gb = 0.0
+            try:
+                mem_gb = round(float(cols[3]) / 1024.0, 1)
+            except ValueError:
+                pass
+            pinfo = ps_map.get(pid, {})
+            puser = pinfo.get("user", "?")
+            short_cmd = self._shorten_cmd(pinfo.get("args") or cols[2])
+            elapsed = self._format_duration(pinfo.get("elapsed_sec", 0))
+            matched_proj = active_pid_to_project.get(pid)
+            is_mine = bool(matched_proj) or (bool(remote_user) and puser == remote_user)
+
+            gobj["processes"].append(
+                {
+                    "pid": pid,
+                    "user": puser,
+                    "cmd": short_cmd,
+                    "elapsed": elapsed,
+                    "mem_gb": mem_gb,
+                    "is_mine": is_mine,
+                    "project_id": matched_proj,
+                }
+            )
+            if is_mine:
+                gobj["state"] = "mine"
+                gobj["project_id"] = matched_proj or gobj.get("project_id")
+                gobj["owner_label"] = matched_proj or short_cmd
+                gobj["owner_elapsed"] = elapsed
+            elif gobj["state"] != "mine":
+                gobj["state"] = "busy"
+                if not gobj["owner_label"]:
+                    gobj["owner_label"] = "{}/{}".format(puser, short_cmd) if puser != "?" else short_cmd
+                    gobj["owner_elapsed"] = elapsed
+
+        # Parse Disks (with primary flag)
+        disk_cfgs = [d for d in server.get("disks", []) if "mount" in d]
+        has_explicit_primary = any(d.get("primary") for d in disk_cfgs)
+        disk_cfg_map = {d["mount"]: (i, d) for i, d in enumerate(disk_cfgs)}
+        disks: List[Dict[str, Any]] = []
+        for line in sections["DISK"]:
+            if not line.startswith("MOUNT:"):
+                continue
+            head, _, rest = line.partition("|")
+            mount = head[6:]
+            idx, cfg = disk_cfg_map.get(mount, (99, {}))
+            is_primary = bool(cfg.get("primary")) if has_explicit_primary else (idx == 0)
+            warn_gb = float(cfg.get("warn_gb", 50))
+            danger_gb = float(cfg.get("danger_gb", 10))
+            cols = rest.strip().split()
+            if len(cols) >= 5 and cols[1].isdigit() and cols[3].isdigit():
+                total_gb = round(int(cols[1]) / (1024.0 * 1024.0), 1)
+                avail_gb = round(int(cols[3]) / (1024.0 * 1024.0), 1)
+                used_pct = cols[4]
+                level = "ok"
+                if avail_gb <= danger_gb:
+                    level = "danger"
+                elif avail_gb <= warn_gb:
+                    level = "warn"
+                disks.append(
+                    {
+                        "mount": mount,
+                        "primary": is_primary,
+                        "avail_gb": avail_gb,
+                        "total_gb": total_gb,
+                        "used_pct": used_pct,
+                        "level": level,
+                        "warn_gb": warn_gb,
+                        "danger_gb": danger_gb,
+                    }
+                )
+            else:
+                disks.append(
+                    {
+                        "mount": mount,
+                        "primary": is_primary,
+                        "avail_gb": None,
+                        "total_gb": None,
+                        "used_pct": "N/A",
+                        "level": "unknown",
+                    }
+                )
 
         return {
             "id": server["id"],
@@ -466,6 +530,7 @@ class RemoteProbeManager:
             "online": True,
             "cached": False,
             "mock": False,
+            "cpu_pct": cpu_pct,
             "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "error": None,
             "gpus": gpus,
@@ -541,14 +606,21 @@ class RemoteProbeManager:
             return {"ok": False, "error": str(exc), "lines": []}
 
     # ------------------------------------------------------------------
-    # Helpers & Step 1 Mock Data
+    # Helpers & Step 1 V2 Mock Data
     # ------------------------------------------------------------------
     @staticmethod
     def _shorten_cmd(args: str) -> str:
         s = (args or "").strip()
-        if len(s) > 48:
-            return s[:45] + "..."
-        return s
+        if not s:
+            return "proc"
+        parts = s.split()
+        base = os.path.basename(parts[0])
+        if base in ("python", "python3", "bash", "sh", "torchrun") and len(parts) > 1:
+            for tok in parts[1:]:
+                if not tok.startswith("-"):
+                    base = os.path.basename(tok)
+                    break
+        return base[:22]
 
     @staticmethod
     def _format_duration(seconds: int) -> str:
@@ -557,8 +629,8 @@ class RemoteProbeManager:
         mins, sec = divmod(seconds, 60)
         hrs, mins = divmod(mins, 60)
         if hrs > 0:
-            return "{}h {}m".format(hrs, mins)
-        return "{}m {}s".format(mins, sec)
+            return "{}h{}m".format(hrs, mins) if mins else "{}h".format(hrs)
+        return "{}m".format(mins)
 
     def _build_mock_server_data(self, server: Dict[str, Any]) -> Dict[str, Any]:
         sid = server["id"]
@@ -571,6 +643,7 @@ class RemoteProbeManager:
                 "online": True,
                 "cached": False,
                 "mock": True,
+                "cpu_pct": 24,
                 "fetched_at": now_str,
                 "error": None,
                 "gpus": [
@@ -580,7 +653,10 @@ class RemoteProbeManager:
                         "mem_used_gb": 0.0,
                         "mem_total_gb": 24.0,
                         "util_pct": 0,
-                        "idle": True,
+                        "state": "idle",
+                        "owner_label": "",
+                        "owner_elapsed": "",
+                        "project_id": None,
                         "processes": [],
                     },
                     {
@@ -589,16 +665,12 @@ class RemoteProbeManager:
                         "mem_used_gb": 9.8,
                         "mem_total_gb": 24.0,
                         "util_pct": 94,
-                        "idle": False,
+                        "state": "mine",
+                        "owner_label": "sdft-paper",
+                        "owner_elapsed": "2h14m",
+                        "project_id": "sdft-paper",
                         "processes": [
-                            {
-                                "pid": 48211,
-                                "user": "me",
-                                "cmd": "sdft_train.py --stage dev40 (本项目)",
-                                "elapsed": "2h 14m",
-                                "mem_gb": 9.8,
-                                "project_id": "sdft-paper",
-                            }
+                            {"pid": 48211, "user": "me", "cmd": "sdft_train.py", "elapsed": "2h14m", "mem_gb": 9.8, "is_mine": True, "project_id": "sdft-paper"}
                         ],
                     },
                     {
@@ -607,15 +679,12 @@ class RemoteProbeManager:
                         "mem_used_gb": 20.3,
                         "mem_total_gb": 24.0,
                         "util_pct": 0,
-                        "idle": False,
+                        "state": "busy",
+                        "owner_label": "alice/llm-infer",
+                        "owner_elapsed": "6h29m",
+                        "project_id": None,
                         "processes": [
-                            {
-                                "pid": 31094,
-                                "user": "alice",
-                                "cmd": "alice/llm-infer",
-                                "elapsed": "6h 29m",
-                                "mem_gb": 20.2,
-                            }
+                            {"pid": 31094, "user": "alice", "cmd": "llm-infer", "elapsed": "6h29m", "mem_gb": 20.2, "is_mine": False}
                         ],
                     },
                     {
@@ -624,141 +693,51 @@ class RemoteProbeManager:
                         "mem_used_gb": 13.4,
                         "mem_total_gb": 24.0,
                         "util_pct": 100,
-                        "idle": False,
+                        "state": "busy",
+                        "owner_label": "alice/bench",
+                        "owner_elapsed": "4h29m",
+                        "project_id": None,
                         "processes": [
-                            {
-                                "pid": 35920,
-                                "user": "alice",
-                                "cmd": "alice/bench-probe",
-                                "elapsed": "4h 29m",
-                                "mem_gb": 13.4,
-                            }
+                            {"pid": 35920, "user": "alice", "cmd": "bench-probe", "elapsed": "4h29m", "mem_gb": 13.4, "is_mine": False}
                         ],
                     },
                 ],
                 "disks": [
-                    {
-                        "mount": "/data",
-                        "avail_gb": 50.0,
-                        "total_gb": 1800.0,
-                        "used_pct": "97%",
-                        "level": "warn",
-                        "warn_gb": 80,
-                        "danger_gb": 25,
-                    },
-                    {
-                        "mount": "/home",
-                        "avail_gb": 0.0,
-                        "total_gb": 100.0,
-                        "used_pct": "100%",
-                        "level": "danger",
-                        "warn_gb": 10,
-                        "danger_gb": 2,
-                        "hint": "不要往 /home 写文件",
-                    },
+                    {"mount": "/data", "primary": True, "avail_gb": 50.0, "total_gb": 1800.0, "used_pct": "97%", "level": "warn", "warn_gb": 80, "danger_gb": 25},
+                    {"mount": "/home", "primary": False, "avail_gb": 0.0, "total_gb": 100.0, "used_pct": "100%", "level": "danger", "warn_gb": 10, "danger_gb": 2},
                 ],
                 "tmux": [
-                    {
-                        "name": "bp_s1_drv",
-                        "windows": 2,
-                        "uptime": "2h 14m",
-                        "attached": False,
-                        "project_id": "sdft-paper",
-                        "attach_cmd": "ssh -t mock-gpu-3090 \"tmux attach -t bp_s1_drv\"",
-                    },
-                    {
-                        "name": "fsdp_debug",
-                        "windows": 1,
-                        "uptime": "45m 10s",
-                        "attached": False,
-                        "project_id": "cs336-r1",
-                        "attach_cmd": "ssh -t mock-gpu-3090 \"tmux attach -t fsdp_debug\"",
-                    },
+                    {"name": "bp_s1_drv", "windows": 2, "uptime": "2h14m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-3090 "tmux attach -t bp_s1_drv"'},
                 ],
                 "runs_by_project": {
-                    "cs336-r1": [
-                        {
-                            "run_id": "20261206_1920_fsdp_mem",
-                            "project_id": "cs336-r1",
-                            "run_type": "smoke",
-                            "status": "done",
-                            "exit_code": 0,
-                            "started_at": "2026-12-06 19:20:04",
-                            "finished_at": "2026-12-06 19:26:18",
-                            "duration": "6m 14s",
-                            "server": sid,
-                            "gpus": "0,1",
-                            "pid": 44102,
-                            "tmux_session": "fsdp_debug",
-                            "git_commit": "e41f8b2",
-                            "git_dirty": False,
-                            "command": "torchrun --nproc_per_node=2 train_fsdp2.py --smoke --micro_bs 1 --grad_accum 8",
-                            "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261206_1920_fsdp_mem.log",
-                            "error_tail": [],
-                        }
-                    ],
                     "sdft-paper": [
                         {
-                            "run_id": "20261206_0955_dev40_s1",
+                            "run_id": "20261207_0955_dev40_s1",
                             "project_id": "sdft-paper",
-                            "run_type": "formal",
                             "status": "running",
                             "live_status": "running",
-                            "started_at": "2026-12-06 09:55:12",
-                            "duration": "2h 14m (运行中)",
+                            "started_at": "2026-12-07 09:55:12",
+                            "duration": "2h14m",
                             "server": sid,
+                            "ssh_host": "mock-gpu-3090",
                             "gpus": "1",
-                            "pid": 48211,
                             "tmux_session": "bp_s1_drv",
-                            "git_commit": "9c21a0f",
-                            "git_dirty": False,
-                            "command": "bash run_s1.sh --split dev40 --port 8441 --seed 42 --lr 2e-5",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261206_0955_dev40_s1.log",
-                            "error_tail": [],
+                            "command": "bash run_s1.sh --split dev40 --seed 42 --lr 2e-5",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0955_dev40_s1.log",
                         },
                         {
-                            "run_id": "20261206_0218_s1_bs32_oom",
+                            "run_id": "20261207_1042_s1_bs4_oom",
                             "project_id": "sdft-paper",
-                            "run_type": "formal",
                             "status": "failed",
                             "exit_code": 1,
-                            "started_at": "2026-12-06 02:18:00",
-                            "finished_at": "2026-12-06 02:29:44",
-                            "duration": "11m 44s",
+                            "started_at": "2026-12-07 10:42:00",
+                            "duration": "11m44s",
                             "server": sid,
+                            "ssh_host": "mock-gpu-3090",
                             "gpus": "0,1",
-                            "pid": 41008,
-                            "tmux_session": "bp_s1_night",
-                            "git_commit": "9c21a0f",
-                            "git_dirty": True,
+                            "tmux_session": "bp_s1_bs4",
                             "command": "bash run_s1.sh --split dev40 --micro_bs 4 --lr 2e-5",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261206_0218_s1_bs32_oom.log",
-                            "error_tail": [
-                                "Step 42/240 | loss=1.412 | kl=0.58 | vram=23.4GB",
-                                "Traceback (most recent call last):",
-                                "  File \"sdft_train.py\", line 284, in train_step",
-                                "    logits = model(input_ids=batch['input_ids']).logits",
-                                "torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total capacity)",
-                            ],
-                        },
-                        {
-                            "run_id": "20261206_0410_ghost_killed",
-                            "project_id": "sdft-paper",
-                            "run_type": "smoke",
-                            "status": "running",
-                            "live_status": "interrupted",
-                            "live_warning": "PID 与 tmux 会话均已消失，疑似异常中断（只读检测，未篡改原记录）",
-                            "started_at": "2026-12-06 04:10:09",
-                            "duration": "未知（已失联）",
-                            "server": sid,
-                            "gpus": "0",
-                            "pid": 42519,
-                            "tmux_session": "s1_probe_old",
-                            "git_commit": "9c21a0f",
-                            "git_dirty": False,
-                            "command": "python score_dcd.py --split dev40 --stage s1",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261206_0410_ghost_killed.log",
-                            "error_tail": [],
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0218_s1_bs32_oom.log",
                         },
                     ],
                 },
@@ -772,64 +751,79 @@ class RemoteProbeManager:
             "online": True,
             "cached": False,
             "mock": True,
+            "cpu_pct": 14,
             "fetched_at": now_str,
             "error": None,
             "gpus": [
-                {"index": 0, "name": "A800 80GB", "mem_used_gb": 0.0, "mem_total_gb": 80.0, "util_pct": 0, "idle": True, "processes": []},
-                {"index": 1, "name": "A800 80GB", "mem_used_gb": 0.0, "mem_total_gb": 80.0, "util_pct": 0, "idle": True, "processes": []},
-                {"index": 2, "name": "A800 80GB", "mem_used_gb": 0.0, "mem_total_gb": 80.0, "util_pct": 0, "idle": True, "processes": []},
+                {
+                    "index": 0,
+                    "name": "A800 80GB",
+                    "mem_used_gb": 14.8,
+                    "mem_total_gb": 80.0,
+                    "util_pct": 91,
+                    "state": "mine",
+                    "owner_label": "cs336-r1",
+                    "owner_elapsed": "38m",
+                    "project_id": "cs336-r1",
+                    "processes": [
+                        {"pid": 22310, "user": "me", "cmd": "train_fsdp2.py", "elapsed": "38m", "mem_gb": 14.8, "is_mine": True, "project_id": "cs336-r1"}
+                    ],
+                },
+                {"index": 1, "name": "A800 80GB", "mem_used_gb": 11.2, "mem_total_gb": 80.0, "util_pct": 92, "state": "mine", "owner_label": "sdft-paper", "owner_elapsed": "52m", "project_id": "sdft-paper", "processes": [{"pid": 24118, "user": "me", "cmd": "sdft_kl01.py", "elapsed": "52m", "mem_gb": 11.2, "is_mine": True, "project_id": "sdft-paper"}]},
+                {"index": 2, "name": "A800 80GB", "mem_used_gb": 0.0, "mem_total_gb": 80.0, "util_pct": 0, "state": "idle", "owner_label": "", "owner_elapsed": "", "project_id": None, "processes": []},
                 {
                     "index": 3,
                     "name": "A800 80GB",
                     "mem_used_gb": 46.2,
                     "mem_total_gb": 80.0,
                     "util_pct": 88,
-                    "idle": False,
+                    "state": "busy",
+                    "owner_label": "bob/vllm",
+                    "owner_elapsed": "14h8m",
+                    "project_id": None,
                     "processes": [
-                        {
-                            "pid": 19402,
-                            "user": "bob",
-                            "cmd": "vllm.entrypoints.openai.api_server",
-                            "elapsed": "14h 08m",
-                            "mem_gb": 46.2,
-                        }
+                        {"pid": 19402, "user": "bob", "cmd": "vllm-server", "elapsed": "14h8m", "mem_gb": 46.2, "is_mine": False}
                     ],
                 },
             ],
             "disks": [
-                {"mount": "/data", "avail_gb": 642.5, "total_gb": 4000.0, "used_pct": "84%", "level": "ok", "warn_gb": 120, "danger_gb": 40},
-                {"mount": "/home", "avail_gb": 38.2, "total_gb": 100.0, "used_pct": "62%", "level": "ok", "warn_gb": 10, "danger_gb": 2},
+                {"mount": "/data", "primary": True, "avail_gb": 642.5, "total_gb": 4000.0, "used_pct": "84%", "level": "ok", "warn_gb": 120, "danger_gb": 40},
+                {"mount": "/home", "primary": False, "avail_gb": 38.2, "total_gb": 100.0, "used_pct": "62%", "level": "ok", "warn_gb": 10, "danger_gb": 2},
             ],
             "tmux": [
-                {
-                    "name": "a800_eval_ready",
-                    "windows": 1,
-                    "uptime": "3h 12m",
-                    "attached": False,
-                    "project_id": "sdft-paper",
-                    "attach_cmd": "ssh -t mock-gpu-a800 \"tmux attach -t a800_eval_ready\"",
-                }
+                {"name": "fsdp_r1", "windows": 1, "uptime": "38m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-a800 "tmux attach -t fsdp_r1"'},
             ],
             "runs_by_project": {
                 "sdft-paper": [
                     {
-                        "run_id": "20261206_0612_a800_eval_kl02",
+                        "run_id": "20261207_1015_s1_kl01_ablation",
                         "project_id": "sdft-paper",
-                        "run_type": "formal",
-                        "status": "done",
-                        "exit_code": 0,
-                        "started_at": "2026-12-06 06:12:00",
-                        "finished_at": "2026-12-06 06:58:21",
-                        "duration": "46m 21s",
+                        "status": "running",
+                        "live_status": "running",
+                        "started_at": "2026-12-07 10:15:00",
+                        "duration": "52m",
                         "server": sid,
-                        "gpus": "0,1",
-                        "pid": 20911,
-                        "tmux_session": "a800_eval_ready",
-                        "git_commit": "9c21a0f",
-                        "git_dirty": False,
-                        "command": "python eval_dcd.py --ckpt outputs/s1_kl02 --split dev40 --seed 42",
-                        "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261206_0612_a800_eval_kl02.log",
-                        "error_tail": [],
+                        "ssh_host": "mock-gpu-a800",
+                        "gpus": "1",
+                        "tmux_session": "s1_kl01",
+                        "command": "bash run_s1.sh --split dev40 --kl 0.1 --seed 42",
+                        "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_1015_s1_kl01_ablation.log",
+                    }
+                ],
+                "cs336-r1": [
+                    {
+                        "run_id": "20261207_1930_fsdp2_sft",
+                        "project_id": "cs336-r1",
+                        "status": "running",
+                        "live_status": "running",
+                        "started_at": "2026-12-07 19:30:05",
+                        "duration": "38m",
+                        "server": sid,
+                        "ssh_host": "mock-gpu-a800",
+                        "gpus": "0",
+                        "tmux_session": "fsdp_r1",
+                        "command": "torchrun --nproc_per_node=1 train_fsdp2.py --micro_bs 2 --grad_accum 8 --lr 2e-5",
+                        "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261207_1930_fsdp2_sft.log",
                     }
                 ]
             },
@@ -839,26 +833,21 @@ class RemoteProbeManager:
     def _build_mock_log(log_path: str) -> List[str]:
         if "oom" in log_path.lower():
             return [
-                "[2026-12-06 02:18:04] INFO Launching SDFT S1 training | git=9c21a0f (dirty=True)",
-                "[2026-12-06 02:18:11] INFO Model loaded on GPU 0,1 | dtype=bf16 | micro_bs=4 | max_len=8192",
-                "[2026-12-06 02:21:03] INFO Step 10/240 | loss=1.942 | kl=0.74 | peak_vram=21.8 GiB | 17.2s/step",
-                "[2026-12-06 02:25:19] INFO Step 25/240 | loss=1.635 | kl=0.65 | peak_vram=22.9 GiB | 17.6s/step",
-                "[2026-12-06 02:29:40] WARN Long sequence encountered: len=8612 tokens (doc_id=dev40_019)",
-                "[2026-12-06 02:29:41] INFO Step 42/240 | loss=1.412 | kl=0.58 | vram=23.4 GiB",
+                "[2026-12-07 02:18:04] INFO Launching SDFT S1 training | git=9c21a0f (dirty=True)",
+                "[2026-12-07 02:18:11] INFO Model loaded on GPU 0,1 | dtype=bf16 | micro_bs=4 | max_len=8192",
+                "[2026-12-07 02:25:19] INFO Step 25/240 | loss=1.635 | kl=0.65 | peak_vram=22.9 GiB",
+                "[2026-12-07 02:29:40] WARN Long sequence: len=8612 tokens (doc_id=dev40_019)",
                 "Traceback (most recent call last):",
-                "  File \"sdft_train.py\", line 284, in train_step",
+                '  File "sdft_train.py", line 284, in train_step',
                 "    logits = model(input_ids=batch['input_ids']).logits",
-                "  File \"/opt/conda/lib/python3.10/site-packages/torch/nn/modules/module.py\", line 1532, in _call_impl",
-                "    return forward_call(*args, **kwargs)",
-                "torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total capacity; 22.12 GiB already allocated)",
-                "[2026-12-06 02:29:44] ERROR Process exited with code 1",
+                "torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total)",
+                "[2026-12-07 02:29:44] ERROR Process exited with code 1",
             ]
         return [
-            "[INFO] Loaded config & dataset successfully | seed=42 | dtype=bf16",
+            "[INFO] Loaded dataset cleanly | seed=42 | dtype=bf16",
             "[INFO] Step 001/120 | loss=2.481 | grad_norm=0.84 | step_time=15.4s | vram=9.7 GiB",
-            "[INFO] Step 020/120 | loss=1.712 | kl=0.61 | grad_norm=0.42 | step_time=16.1s | vram=9.8 GiB",
             "[INFO] Step 040/120 | loss=1.305 | kl=0.49 | grad_norm=0.31 | step_time=15.9s | vram=9.8 GiB",
-            "[INFO] Checkpoint saved -> outputs/s1_dev40/ckpt_step_040 (verified)",
-            "[INFO] Evaluation summary: valid_items=40/40 | score=74.8% | truncation_rate=2.5%",
+            "[INFO] Checkpoint saved -> outputs/s1_dev40/ckpt_step_040",
+            "[INFO] Evaluation summary: valid=40/40 | score=74.8% | truncation_rate=2.1%",
             "[INFO] Run completed cleanly with exit_code=0",
         ]

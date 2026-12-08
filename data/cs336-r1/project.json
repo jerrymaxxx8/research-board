@@ -1,0 +1,92 @@
+{
+  "title": "CS336 · R1 蒸馏复现",
+  "goal": "用 DeepSeek-R1 解题数据 SFT Qwen2.5-Math-1.5B（手写 FSDP2），MATH-500 基线 52.4%，官方蒸馏参考 63.6%",
+  "stage": "2d-2 ③ · 真数据分片 + 梯度累积验证",
+  "updated_at": "2026-12-07 19:40",
+  "decisions": [
+    {
+      "id": "g",
+      "title": "11-29 评测每题明细目录已误清，是否花 35 分钟重跑补齐逐题对比？",
+      "urgency": "now",
+      "timing": "分析错题分布前",
+      "context": "汇总分（58.6%）已留在表格，但丢了逐题 JSONL，无法做前后 Bad Case 逐题对照。",
+      "options": [
+        {
+          "key": "1",
+          "label": "重跑一次评测补齐逐题明细（A800 1 卡）",
+          "recommended": true,
+          "cost": "约 35 分钟 · 零代码改动"
+        },
+        {
+          "key": "2",
+          "label": "不重跑，只拿下一版 2d-2 正式结果做逐题分析",
+          "recommended": false,
+          "cost": "0 算力 · 缺旧版逐题基线"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "f",
+      "title": "梯度累积期间是否开启 FSDP2 no_sync 减少通信开销？",
+      "urgency": "normal",
+      "timing": "上多卡全量训练前",
+      "context": "目前每 micro-step 都做 all-reduce，通信占总步时约 18%。",
+      "options": [
+        {
+          "key": "1",
+          "label": "仅最后一步同步梯度（标准 no_sync）",
+          "recommended": true,
+          "cost": "提速 ~15% · 需补 1 个梯度一致性单测"
+        },
+        {
+          "key": "2",
+          "label": "维持每小步同步，先保数值最简单",
+          "recommended": false,
+          "cost": "代码最简单 · 训练略慢"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "a",
+      "title": "评测采样温度选 greedy (0.0) 还是官方推荐 0.6？",
+      "urgency": "now",
+      "timing": "建立基线前",
+      "context": "DeepSeek-R1 报告在 MATH-500 使用 temp=0.6、top_p=0.95。",
+      "options": [
+        { "key": "1", "label": "对齐官方 temp=0.6, top_p=0.95, seed=42", "recommended": true, "cost": "直接可比官方 63.6%" }
+      ],
+      "status": "resolved",
+      "chosen": "1",
+      "resolved_at": "2026-12-03 20:15",
+      "resolution_note": "统一 temp=0.6, top_p=0.95, seed=42"
+    }
+  ],
+  "roadmap": [
+    {
+      "title": "2d-1 评测脚手架与基线打分",
+      "status": "done",
+      "note": "12-03 · 基线 52.4%",
+      "steps": [
+        { "text": "统一 MATH-500 采样参数（temp=0.6, seed=42）", "status": "done", "note": "决策 #a" },
+        { "text": "跑通 Qwen2.5-Math-1.5B 零微调基线", "status": "done", "note": "52.4%" }
+      ]
+    },
+    {
+      "title": "2d-2 手写 FSDP2 训练主循环",
+      "status": "active",
+      "note": "A800 GPU 0 运行中（38m）",
+      "steps": [
+        { "text": "参数切分 + 前向 all-gather 与反向 reduce-scatter", "status": "done", "note": "单测通过" },
+        { "text": "真数据分片 + 梯度累积 8 步", "status": "active", "note": "显存 14.8G · 跑通中" },
+        { "text": "全局 token loss 平均 + 多卡全量 SFT", "status": "todo", "note": "待 f 确认同步策略" }
+      ]
+    },
+    {
+      "title": "2d-3 全量 MATH-500 评测与错题复盘",
+      "status": "todo",
+      "note": "目标冲 60%+"
+    }
+  ]
+}

@@ -1,39 +1,38 @@
-# Research Board — 本机 AI 填表约定
+# Research Board V2 — 本机 AI 极简填表规范
 
-看板根目录：本文件所在目录（工具：`python3 board.py`）。
+看板根目录：本文件所在目录（CLI：`python3 board.py`）。
 
-## 1. 更新时机（仅在这 4 个里程碑更新，日常闲聊/排错不刷屏）
-1. **完成一小步**：更新 `roadmap.json` 节点状态并填实测数字 + 追加 1 条 `timeline.jsonl`。
-2. **准备开跑或收完实验**：录入/更新 `experiments.json`（务必核对并填全 `meta.json` 中 `protocol` 列出的必核参数，包括脚本默认值！），并补 1 条时间线。
-3. **遇到设计/实验分叉需人类拍板**：写入 `decisions.json`（标紧迫度 `now/stage/next/later`、分类、阻塞步或默认兜底、选项限 2–3 行 + 量化代价；详细推导放 `rationale` 折叠区）。
-4. **对话收尾前**：核对 `meta.json` 当前阶段与更新时间，补齐遗漏的时间线或新待决定。
+## 1. 每个项目仅「2 必选 + 1 按需」文件
+目录：`data/<project_id>/`（先在 `config/projects.json` 登记 `id`、`name`、`servers`、`archived`）：
+1. **`project.json`（必选，~40 行核心快照）**：
+   ```json
+   {
+     "title": "项目显示名",
+     "goal": "1 句核心目标或评测口径",
+     "stage": "当前一步简述",
+     "updated_at": "2026-12-07 20:00",
+     "decisions": [{ "id": "d1", "title": "...", "urgency": "now|normal", "timing": "...", "context": "1–2句背景", "options": [{"key":"1","label":"...","recommended":true,"cost":"..."}], "status": "open" }],
+     "roadmap": [{ "title": "阶段名", "status": "done|active|todo", "note": "日期或实测短句", "steps": [{"text":"...","status":"done|active|todo","note":"..."}] }]
+   }
+   ```
+   - `roadmap` 粒度约定：**3–6 个大阶段**；已完成阶段（`done`）默认折 1 行（可保留 2–3 条 `steps` 供点击回看）；仅当前阶段（`active`）展开 **2–5 个关键小步**；未开始阶段（`todo`）留 1 行方向即可，不写流水账。
+2. **`timeline.jsonl`（必选，纯末尾追加）**：每行 1 条 `{"ts":"2026-12-07 20:00","by":"Claude","text":"做了什么与实测结果","tags":["可选短标"]}`。读历史只读最后 15 行（`tail -n 15`），不读 `archive/`；通过 `board.py timeline add` 写入超过 120 条时自动静默归档最老记录（保留热文件 100 条、永不删数据）。
+3. **`records.json`（按需，无表格可不建）**：存在时网页自动显示「记录表」Tab，无则自动隐藏。字段：`tab_label`、`baseline_rule`（1 句纯文本口径）、`columns`（自由 3–6 列）、`rows[]`（`id`、`cells`、可选 `pinned:true` 置顶常驻、`tag:{level,text}`、`note`、扁平 `params:{}`、`command`、`server`、`log_path`）。
 
-## 2. 写入原则（防坏 JSON / 防污染上下文）
-- **优先调用 `board.py`**（自带校验、文件锁与原子写盘），大批量整理时可直接改 JSON 但必须保持合法格式。
-- **读历史只读尾部**：查看时间线只读最后 15 行（`tail -n 15 data/<project>/timeline.jsonl`），不读 `archive/`。
-- **增量补录防重**：分析远端新实验时，按 `run_id` 比对 `experiments.json`，只补录未登记的新 `run_id`。
-- **绝不删历史证据**：已拍板决策改 `"status": "resolved"` 并记录 `chosen` / `resolved_at`；旧数据用 `board.py archive` 归档。
+## 2. 更新时机（仅 4 个节点，日常排错不刷屏）
+1. **完成一小步**：更新 `project.json` 的 `stage`/`roadmap` + 追加 1 条 `timeline.jsonl`。
+2. **收完关键实验或产出**：按需更新 `records.json`（有参数偏离/试跑直接打红/橙 `tag`）+ 追加 1 条时间线。
+3. **需人类拍板**：写入 `project.json` 的 `decisions`（`now`=红色急定，`normal`=普通）；拍板后改为 `resolved` 并记 `chosen`/`resolution_note`。
+4. **对话收尾前**：核对 `stage` 与 `updated_at`，确保无遗漏待决定。
 
-## 3. 常用 `board.py` 命令速查
+## 3. `board.py` 常用命令（自带文件锁与原子写盘）
 ```bash
-# 追加时间线（只末尾追加，绝不改旧行）
-python3 board.py timeline add -p <project_id> --actor Claude --kind milestone --text "完成单测 19/19 通过" --meta '{"tmux":"bp_s1"}'
-
-# 新增待决定（可传 JSON 文件或 --json 字符串）
-python3 board.py decision add -p <project_id> --json '{"id":"h","title":"...","category":"超参","urgency":"stage","timing":"第4步前","options":[...]}'
-
-# 标记决策已拍板
-python3 board.py decision resolve -p <project_id> --id f --chosen "1" --note "采用每小步同步"
-
-# 更新路线步骤与实测指标
-python3 board.py roadmap step -p <project_id> --stage 2d-2 --step ③ --status done --metric "峰值 14.8 GiB"
-
-# 录入或按 run_id 更新实验全量档案
-python3 board.py experiment upsert -p <project_id> --file /tmp/exp.json
-
-# 更新项目当前阶段与红线警示
-python3 board.py meta update -p <project_id> --stage "2d-2 ④" --desc "全局 token loss 平均" --by Claude
-
-# 一键归档过长的旧时间线与旧已定决策（保留热数据短小）
-python3 board.py archive -p <project_id> --keep-timeline 120 --keep-resolved 15
+python3 board.py timeline add -p <pid> --by Claude --text "完成单测 19/19" --tags "单测,s1"
+python3 board.py stage -p <pid> --stage "S1-3 · 全量训练"
+python3 board.py decision add -p <pid> --json '{"id":"d1","title":"...","urgency":"now","options":[...]}'
+python3 board.py decision resolve -p <pid> --id d1 --chosen "1" --note "采用方案1"
+python3 board.py roadmap step -p <pid> --stage-index 2 --step-index 1 --status done --note "完成"
+python3 board.py record upsert -p <pid> --file /tmp/row.json
+python3 board.py archive -p <pid> --keep-timeline 100 --keep-resolved 15
+python3 board.py validate
 ```

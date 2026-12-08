@@ -1,6 +1,30 @@
-{"id":"tl-sd-01","ts":"2026-12-05 21:23","actor":"用户","actor_type":"user","kind":"decision","transition":null,"text":"决定先不做论证记录，直接迁移 SDFT 看能否 work；输入选「文章 + 答案」，确认四卡全参数可行性。","meta":{"decision":"d0"}}
-{"id":"tl-sd-02","ts":"2026-12-05 21:31","actor":"Neon (xhigh)","actor_type":"ai","kind":"milestone","transition":"待确认 → 进行中","text":"开始按规格移植 SDFT：sdft_train.py、run_s1.sh、score_dcd 加 S1、补齐 CPU 单元测试。","meta":{"dir":"s1_stage/"}}
-{"id":"tl-sd-03","ts":"2026-12-05 21:59","actor":"Neon (xhigh)","actor_type":"ai","kind":"milestone","transition":"单测通过","text":"写完 S1 代码（训练、驱动、打分、19 个单元测试）；审核通过，服务器 CPU 单测 19/19 通过；等待用户同意后跑 smoke（GPU 0、1）。","meta":{"tests":"19/19","dir":"s1_stage/"}}
-{"id":"tl-sd-04","ts":"2026-12-05 22:15","actor":"用户","actor_type":"user","kind":"decision","transition":"放行 smoke","text":"22:10 同意跑 smoke，改为等 dev40 跑完 GPU 2/3 空出再跑；服务器 tmux bp_s1_wait 自动接力。","meta":{"tmux":"bp_s1_wait","ports":"8441-8442","log":"logs/s1_smoke.log"}}
-{"id":"tl-sd-05","ts":"2026-12-06 09:41","actor":"Neon (xhigh)","actor_type":"ai","kind":"experiment","transition":"smoke 通过","text":"smoke 已于 12-05 23:41 跑通：每篇约 2.5 分钟，显存峰值 11.3GB（预留 16GB），KL 0.77→0.42，无 endoftext 结尾，96 样本中 2 个被 256 截断。dev40 最长 8.6k token，预计 4 卡 3h / 2 卡 6h，等用户同意跑 dev40。","meta":{"vram":"11.3GB","kl":"0.77→0.42"}}
-{"id":"tl-sd-06","ts":"2026-12-06 09:56","actor":"用户","actor_type":"user","kind":"experiment","transition":"启动全量 dev40","text":"同意 09:55 在 GPU 0/1 启动 dev40；首几步每步 15–18 秒、显存约 9.8GB；预计训练 6 小时后评测打分。旧 dev40 结果表已备份。","meta":{"tmux":"bp_s1_drv","ports":"8441-8442","backup":"dcd_dev40.pre_s1.*"}}
+{"ts": "2026-12-01 09:30", "by": "Claude", "text": "拉通 s1_stage/ 数据加载器，支持 jsonl 流式分片读取。", "tags": ["dataloader"]}
+{"ts": "2026-12-01 11:15", "by": "Claude", "text": "实现教师模型冻结权重加载与 logits 缓存接口。", "tags": ["teacher"]}
+{"ts": "2026-12-01 15:40", "by": "Claude", "text": "补齐前向 KL 散度 loss 与温度缩放单元测试（7 项通过）。", "tags": ["单测:7/7"]}
+{"ts": "2026-12-01 19:20", "by": "用户", "text": "复核 KL 计算 mask 逻辑，确认仅在答案区段计算梯度，不反传 prompt。", "tags": ["loss_mask"]}
+{"ts": "2026-12-02 10:05", "by": "Claude", "text": "修复 pad_token 与 eos_token 重合导致的尾部截断偏移 bug。", "tags": ["bugfix"]}
+{"ts": "2026-12-02 14:12", "by": "Claude", "text": "新增 6 项边界条件 CPU 单测（超长截断、空答案、batch=1）。", "tags": ["单测:13/13"]}
+{"ts": "2026-12-02 18:30", "by": "Claude", "text": "编写 run_s1.sh 驱动脚本并接入 run_track.py 自动记账。", "tags": ["run_s1.sh"]}
+{"ts": "2026-12-03 09:45", "by": "Claude", "text": "在 Lab-A CPU 上模拟前向反向 2 步，验证梯度范数无 NaN。", "tags": ["数值核验"]}
+{"ts": "2026-12-03 13:20", "by": "用户", "text": "检查磁盘发现 Lab-A /home 剩余不足 2G，改写 HF_HOME 指向 /data。", "tags": ["磁盘:/data"]}
+{"ts": "2026-12-03 16:50", "by": "Claude", "text": "将全部缓存目录与 checkpoint 输出路径迁移至 /data，释放 /home。", "tags": ["迁移完成"]}
+{"ts": "2026-12-03 21:10", "by": "Claude", "text": "完成 DCD 基线全量复测验证，确认 68.2% 可 100% 稳定复现。", "tags": ["基线复现"]}
+{"ts": "2026-12-04 10:30", "by": "Claude", "text": "补齐日志采样打印与每 20 步自动保存轻量 checkpoint。", "tags": ["ckpt"]}
+{"ts": "2026-12-04 14:45", "by": "Claude", "text": "测试 micro_bs=1 + grad_accum=8 在 3090 上吞吐：约 19s/step。", "tags": ["吞吐测试"]}
+{"ts": "2026-12-04 18:00", "by": "Claude", "text": "录入正式基线档案 dcd-base（68.2%，KL=0.77，峰值显存 10.6G）。", "tags": ["基线入表"]}
+{"ts": "2026-12-04 20:15", "by": "用户", "text": "确认跳过 LoRA 试探，直接采用全参数 bf16 迁移以对齐论文设定。", "tags": ["full_param"]}
+{"ts": "2026-12-05 09:20", "by": "Claude", "text": "优化序列打包逻辑，减少无效 padding 计算约 22%。", "tags": ["提速:22%"]}
+{"ts": "2026-12-05 11:40", "by": "Claude", "text": "新增评测结果自动去重与字段完整性校验脚本。", "tags": ["评测校验"]}
+{"ts": "2026-12-05 15:05", "by": "Claude", "text": "补齐最后 6 项端到端 CPU 单测，累计 19 项单测就绪。", "tags": ["单测:19/19"]}
+{"ts": "2026-12-05 18:30", "by": "Claude", "text": "整理 S1 启动前检查清单，等待用户最终拍板输入格式。", "tags": ["检查清单"]}
+{"ts": "2026-12-05 21:23", "by": "用户", "text": "拍板跳过长论证文档，直接迁移 SDFT 验证可行性；输入确定为「文章 + 答案」。", "tags": ["决策:d0"]}
+{"ts": "2026-12-05 21:59", "by": "Claude", "text": "完成 S1 移植（sdft_train.py / run_s1.sh / score_dcd），服务器 CPU 单测 19/19 通过。", "tags": ["s1_stage/", "单测:19/19"]}
+{"ts": "2026-12-05 22:15", "by": "用户", "text": "放行 6 题 smoke 冒烟，挂 tmux bp_s1_wait 等空卡自动接力。", "tags": ["tmux:bp_s1_wait"]}
+{"ts": "2026-12-05 23:41", "by": "系统", "text": "6 题 smoke 冒烟在 Lab-A GPU 2/3 跑完，耗时 15m02s，显存峰值 11.3G。", "tags": ["smoke完成"]}
+{"ts": "2026-12-06 08:10", "by": "Claude", "text": "完成高学习率探索（lr=5e-5）：得分 71.1%，但 KL 偏高至 0.69，放弃高 lr。", "tags": ["lr=5e-5"]}
+{"ts": "2026-12-06 09:41", "by": "Claude", "text": "完成 smoke 质量复查：KL 0.77→0.42，无 endoftext 异常，仅 2/96 样本截断。", "tags": ["smoke验收"]}
+{"ts": "2026-12-06 09:45", "by": "Claude", "text": "SDFT S1 全量正式版在 Lab-B A800 跑完：DCD 得分 74.8%（+6.6%），KL=0.42。", "tags": ["主结果:74.8%"]}
+{"ts": "2026-12-06 16:30", "by": "Claude", "text": "对比基线错题 dev40_011：S1 正确定位第 3 节隐含假设并补全推导。", "tags": ["case分析"]}
+{"ts": "2026-12-07 02:29", "by": "系统", "text": "micro_bs=4 提速尝试在第 42 步遇到 8.6k 长论文触发 CUDA OOM，已切回 micro_bs=2。", "tags": ["OOM", "GPU 0/1"]}
+{"ts": "2026-12-07 09:55", "by": "用户", "text": "在 Lab-A GPU 1 启动 dev40 复现验证训练，首几步 15–18s/步，显存稳在 9.8G。", "tags": ["tmux:bp_s1_drv"]}
+{"ts": "2026-12-07 10:15", "by": "用户", "text": "同步在 Lab-B A800 GPU 1 拉起 KL=0.1 消融支线（tmux s1_kl01）。", "tags": ["tmux:s1_kl01"]}

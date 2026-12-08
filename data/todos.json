@@ -1,0 +1,95 @@
+{
+  "items": [
+    {
+      "id": "td-1796651829677",
+      "title": "你好",
+      "due": "2026-12-11",
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-07 13:57:09",
+      "done_at": null
+    },
+    {
+      "id": "td-1",
+      "title": "清理 Lab-A /home 旧缓存（目前已剩 0.0G）",
+      "due": null,
+      "important": true,
+      "done": true,
+      "note": "检查 ~/.cache/huggingface 和旧 pip wheel，迁移软链到 /data。",
+      "created_at": "2026-12-05 20:00:00",
+      "done_at": "2026-12-07 13:55:34"
+    },
+    {
+      "id": "td-2",
+      "title": "拍板 SDFT Table 2 下一组消融顺序（KL vs 输入格式）",
+      "due": "2026-12-07",
+      "important": true,
+      "done": true,
+      "note": "Lab-B A800 今晚有 2 张空卡，定完可直接挂跑。",
+      "created_at": "2026-12-07 10:15:00",
+      "done_at": "2026-12-07 13:55:36"
+    },
+    {
+      "id": "td-3",
+      "title": "验收 Research Board V2 网页版并准备接真实 SSH 别名",
+      "due": "2026-12-07",
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-07 19:00:00",
+      "done_at": null
+    },
+    {
+      "id": "td-4",
+      "title": "把 CS336 FSDP2 评测曲线补到实验笔记",
+      "due": "2026-12-08",
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-07 11:20:00",
+      "done_at": null
+    },
+    {
+      "id": "td-5",
+      "title": "组会前整理长上下文综述第 2 节对比表",
+      "due": "2026-12-10",
+      "important": false,
+      "done": false,
+      "note": "重点挑 6 篇 2025–2026 长推理代表作。",
+      "created_at": "2026-12-07 14:00:00",
+      "done_at": null
+    },
+    {
+      "id": "td-6",
+      "title": "调研 vLLM 0.8 prefix caching 显存省多少",
+      "due": null,
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-06 16:00:00",
+      "done_at": null
+    },
+    {
+      "id": "td-7",
+      "title": "把常用 tmux 快捷键整理成一页速查",
+      "due": null,
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-04 09:30:00",
+      "done_at": null
+    },
+    {
+      "id": "td-8",
+      "title": "跑通 SDFT CPU 单元测试 19/19",
+      "due": "2026-12-05",
+      "important": false,
+      "done": true,
+      "note": "",
+      "created_at": "2026-12-05 15:00:00",
+      "done_at": "2026-12-05 22:00:00"
+    }
+  ],
+  "updated_at": "2026-12-07 21:57:35"
+}

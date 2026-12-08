@@ -7,10 +7,9 @@
       "mock": true,
       "remote_board_dir": "/data/YOUR_NAME/research_board",
       "disks": [
-        { "mount": "/data", "warn_gb": 80, "danger_gb": 25 },
+        { "mount": "/data", "primary": true, "warn_gb": 80, "danger_gb": 25 },
         { "mount": "/home", "warn_gb": 10, "danger_gb": 2 }
-      ],
-      "notes": "Step 1 仿真节点。Step 2 替换为 ~/.ssh/config 中的真实主机别名并去掉 mock 字段。"
+      ]
     },
     {
       "id": "gpu-a800",
@@ -19,10 +18,9 @@
       "mock": true,
       "remote_board_dir": "/data/YOUR_NAME/research_board",
       "disks": [
-        { "mount": "/data", "warn_gb": 120, "danger_gb": 40 },
+        { "mount": "/data", "primary": true, "warn_gb": 120, "danger_gb": 40 },
         { "mount": "/home", "warn_gb": 10, "danger_gb": 2 }
-      ],
-      "notes": "Step 1 仿真大显存节点。Step 2 可按需增删。"
+      ]
     }
   ],
   "real_server_template": {
@@ -31,7 +29,7 @@
     "ssh_host": "填 ~/.ssh/config 里的主机别名（不要放私钥）",
     "remote_board_dir": "/data/你的用户名/research_board",
     "disks": [
-      { "mount": "/data", "warn_gb": 80, "danger_gb": 25 },
+      { "mount": "/data", "primary": true, "warn_gb": 80, "danger_gb": 25 },
       { "mount": "/home", "warn_gb": 10, "danger_gb": 2 }
     ]
   }

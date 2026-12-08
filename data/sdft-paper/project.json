@@ -1,0 +1,101 @@
+{
+  "title": "SDFT 迁移与 DCD 消融实验",
+  "goal": "在 dev40 长论文评测集上验证 SDFT S1 较 DCD 基线（68.2%）稳定提点且显存可控",
+  "stage": "S1-3 · dev40 全量训练与评测打分",
+  "updated_at": "2026-12-07 19:56",
+  "decisions": [
+    {
+      "id": "d1",
+      "title": "dev40 跑完后，下一组 Table 2 消融先测 KL 系数还是输入格式？",
+      "urgency": "now",
+      "timing": "dev40 出分前定好接力脚本",
+      "context": "smoke 已验证 KL 从 0.77 稳降至 0.42；Lab-B 的 A800 有 2 张空闲卡，今晚可直接挂下一组消融。",
+      "options": [
+        {
+          "key": "1",
+          "label": "先跑 KL 系数敏感性消融（0.1 / 0.2 / 0.5）",
+          "recommended": true,
+          "cost": "复用现有脚本 · A800 2 卡约 2.5h · 零代码改动"
+        },
+        {
+          "key": "2",
+          "label": "先跑输入格式消融（去掉答案，仅保留文章）",
+          "recommended": false,
+          "cost": "需改数据脚本 20m + A800 2 卡约 3h"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "d2",
+      "title": "96 个 smoke 样本中有 2 个在 256 token 处截断，正式评测是否放宽到 512？",
+      "urgency": "normal",
+      "timing": "正式评测打分前",
+      "context": "旧基线 dcd_dev40.pre_s1 是在 max_new_tokens=256 下跑的，截断率仅 2.1%。",
+      "options": [
+        {
+          "key": "1",
+          "label": "保持 256 与基线同口径对比",
+          "recommended": true,
+          "cost": "0 额外算力 · 主表严格公平"
+        },
+        {
+          "key": "2",
+          "label": "放宽到 512 并同步重跑基线",
+          "recommended": false,
+          "cost": "额外花 1.5h 重跑旧基线"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "d0",
+      "title": "是否先写完整论证文档，还是直接迁移 SDFT 跑 smoke 看信号？",
+      "urgency": "now",
+      "timing": "S1 启动前",
+      "context": "快速验证思路可行性优先。",
+      "options": [
+        { "key": "1", "label": "直接迁移 SDFT 验证（输入选文章+答案）", "recommended": true, "cost": "最快闭环" }
+      ],
+      "status": "resolved",
+      "chosen": "1",
+      "resolved_at": "2026-12-05 21:23",
+      "resolution_note": "先验证能否 work，输入选「文章 + 答案」"
+    }
+  ],
+  "roadmap": [
+    {
+      "title": "S1-1 移植 SDFT 代码与 CPU 单测",
+      "status": "done",
+      "note": "12-05 · 单测 19/19 通过",
+      "steps": [
+        { "text": "移植 sdft_train.py、run_s1.sh 与 score_dcd", "status": "done", "note": "s1_stage/" },
+        { "text": "补齐并跑通服务器 CPU 单元测试 19 项", "status": "done", "note": "19/19 通过" }
+      ]
+    },
+    {
+      "title": "S1-2 6 题 smoke 冒烟与显存/KL 门禁",
+      "status": "done",
+      "note": "12-06 · 显存 11.3G · KL 0.77→0.42",
+      "steps": [
+        { "text": "挂 tmux 等空卡自动接力跑 6 题 smoke", "status": "done", "note": "每篇 2.5m" },
+        { "text": "抽检输出质量与截断率门禁", "status": "done", "note": "2/96 截断" }
+      ]
+    },
+    {
+      "title": "S1-3 dev40 全量训练与评测打分",
+      "status": "active",
+      "note": "GPU 1 运行中（2h14m），另有一条凌晨 OOM 待清理",
+      "steps": [
+        { "text": "启动 dev40 全量训练（tmux bp_s1_drv）", "status": "done", "note": "显存 9.8G · 预计 6h" },
+        { "text": "全量 40 篇评测与 score_dcd 打分", "status": "active", "note": "待 d2 确认 256/512 口径" },
+        { "text": "核对结果并决定是否进 Table 1 主表", "status": "todo" }
+      ]
+    },
+    {
+      "title": "S1-4 论文 Table 2 消融实验（KL / 输入格式）",
+      "status": "todo",
+      "note": "待 d1 拍板先后顺序"
+    }
+  ]
+}

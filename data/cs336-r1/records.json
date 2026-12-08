@@ -1,0 +1,59 @@
+{
+  "tab_label": "评测记录",
+  "baseline_rule": "口径：MATH-500 完整 500 题 · temp=0.6 · top_p=0.95 · seed=42 · max_len=4096 · bf16",
+  "columns": ["实验名", "改动要点", "MATH-500", "截断率", "显存", "状态"],
+  "rows": [
+    {
+      "id": "r1-sft-v1",
+      "run_id": "20261205_2100_sft_v1",
+      "pinned": true,
+      "cells": {
+        "实验名": "FSDP2 SFT v1 (1 epoch)",
+        "改动要点": "手写 FSDP2 首版全量",
+        "MATH-500": "58.6% (+6.2)",
+        "截断率": "4.2%",
+        "显存": "14.8G",
+        "状态": "完成"
+      },
+      "tag": { "level": "green", "text": "当前最佳" },
+      "note": "手写 FSDP2 完整跑通并稳定超越基线 +6.2%，距官方 63.6% 还差 5 个点。",
+      "params": {
+        "model": "Qwen2.5-Math-1.5B",
+        "lr": "2e-5",
+        "epochs": 1,
+        "micro_bs": 2,
+        "grad_accum": 8,
+        "temp": 0.6,
+        "seed": 42,
+        "dtype": "bf16"
+      },
+      "command": "torchrun --nproc_per_node=2 train_fsdp2.py --lr 2e-5 --epochs 1 --seed 42",
+      "server": "gpu-a800",
+      "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261207_1930_fsdp2_sft.log"
+    },
+    {
+      "id": "r1-base",
+      "run_id": "20261203_2030_qwen_base",
+      "cells": {
+        "实验名": "Qwen2.5-Math-1.5B 基线",
+        "改动要点": "零微调原始基线",
+        "MATH-500": "52.4%",
+        "截断率": "6.8%",
+        "显存": "6.2G",
+        "状态": "完成"
+      },
+      "tag": { "level": "gray", "text": "基线" },
+      "note": "同口径 500 题基线成绩，作为后续全部改动对照基准。",
+      "params": {
+        "model": "Qwen2.5-Math-1.5B",
+        "lr": "—",
+        "epochs": 0,
+        "temp": 0.6,
+        "seed": 42,
+        "dtype": "bf16"
+      },
+      "command": "python eval_math500.py --model Qwen/Qwen2.5-Math-1.5B --temp 0.6 --seed 42",
+      "server": "gpu-a800"
+    }
+  ]
+}
