@@ -4,7 +4,7 @@
 - 100% Python 3.8+ standard library, zero background threads or polling.
 - Single compound SSH round-trip per server (BatchMode=yes, strict timeouts).
 - Strict zero-write disk cache when meaningful state signature is unchanged.
-- GPU 3-state semantics: 'mine' (green), 'busy' (red), 'idle' (gray/unlit).
+- GPU 4-state semantics: 'mine' (green), 'err' (red), 'others' (yellow), 'idle' (gray).
 """
 from __future__ import annotations
 
@@ -362,7 +362,8 @@ class RemoteProbeManager:
 
         # Parse runs.jsonl per project + live PID/tmux check
         runs_by_project: Dict[str, List[Dict[str, Any]]] = {}
-        active_pid_to_project: Dict[int, str] = {}
+        active_pid_to_run: Dict[int, Dict[str, Any]] = {}
+        active_gpu_to_run: Dict[int, Dict[str, Any]] = {}
         cur_pid: Optional[str] = None
         merged_runs: Dict[str, Dict[str, Dict[str, Any]]] = {}
         for line in sections["RUNS"]:
@@ -381,8 +382,10 @@ class RemoteProbeManager:
                 continue
             existing = merged_runs[cur_pid].get(rid, {})
             existing.update(rec)
+            existing["project_id"] = cur_pid
             existing["server"] = server["id"]
             existing["ssh_host"] = server.get("ssh_host", "")
+            existing["exp_label"] = self._short_run_label(rid)
             merged_runs[cur_pid][rid] = existing
 
         for pid, rmap in merged_runs.items():
@@ -396,14 +399,20 @@ class RemoteProbeManager:
                     if not pid_alive and not tmux_alive:
                         r["live_status"] = "interrupted"
                         r["live_warning"] = "PID 与 tmux 会话均已消失，疑似异常中断"
+                        r["error_summary"] = r["live_warning"]
                     else:
                         r["live_status"] = "running"
                         if isinstance(rpid, int):
-                            active_pid_to_project[rpid] = pid
+                            active_pid_to_run[rpid] = r
+                        for gtok in str(r.get("gpus") or "").replace(" ", "").split(","):
+                            if gtok.isdigit():
+                                active_gpu_to_run[int(gtok)] = r
+                elif r.get("status") == "failed":
+                    r["error_summary"] = self._extract_error_summary(r)
             items.sort(key=lambda x: x.get("started_at", ""), reverse=True)
             runs_by_project[pid] = items
 
-        # Parse GPUs + compute 3-state ('idle' / 'mine' / 'busy')
+        # Parse GPUs + compute 4-state ('idle' / 'mine' / 'err' / 'others')
         gpus: List[Dict[str, Any]] = []
         uuid_to_gpu: Dict[str, Dict[str, Any]] = {}
         for line in sections["GPU"]:
@@ -420,14 +429,19 @@ class RemoteProbeManager:
             is_idle = mem_used_gb < 1.0 and util < 5
             gobj: Dict[str, Any] = {
                 "index": idx,
-                "name": cols[2],
+                "name": self._short_gpu_name(cols[2]),
                 "mem_used_gb": mem_used_gb,
                 "mem_total_gb": mem_total_gb,
                 "util_pct": util,
-                "state": "idle" if is_idle else "busy",
+                "state": "idle" if is_idle else "others",
                 "owner_label": "",
                 "owner_elapsed": "",
                 "project_id": None,
+                "run_id": None,
+                "exp_label": "",
+                "pid": None,
+                "command": "",
+                "tmux_session": "",
                 "processes": [],
             }
             gpus.append(gobj)
@@ -448,10 +462,14 @@ class RemoteProbeManager:
                 pass
             pinfo = ps_map.get(pid, {})
             puser = pinfo.get("user", "?")
-            short_cmd = self._shorten_cmd(pinfo.get("args") or cols[2])
+            full_args = (pinfo.get("args") or cols[2] or "").strip()
+            short_cmd = self._shorten_cmd(full_args)
             elapsed = self._format_duration(pinfo.get("elapsed_sec", 0))
-            matched_proj = active_pid_to_project.get(pid)
-            is_mine = bool(matched_proj) or (bool(remote_user) and puser == remote_user)
+            matched_run = active_pid_to_run.get(pid)
+            if not matched_run and remote_user and puser == remote_user:
+                matched_run = active_gpu_to_run.get(gobj["index"])
+            matched_proj = matched_run.get("project_id") if matched_run else None
+            is_mine = bool(matched_run) or (bool(remote_user) and puser == remote_user)
 
             gobj["processes"].append(
                 {
@@ -467,13 +485,20 @@ class RemoteProbeManager:
             if is_mine:
                 gobj["state"] = "mine"
                 gobj["project_id"] = matched_proj or gobj.get("project_id")
-                gobj["owner_label"] = matched_proj or short_cmd
+                gobj["run_id"] = (matched_run.get("run_id") if matched_run else None) or gobj.get("run_id")
+                gobj["exp_label"] = (matched_run.get("exp_label") if matched_run else "") or short_cmd
+                gobj["owner_label"] = gobj["exp_label"]
                 gobj["owner_elapsed"] = elapsed
-            elif gobj["state"] != "mine":
-                gobj["state"] = "busy"
+                gobj["pid"] = pid if pid > 0 else gobj.get("pid")
+                gobj["command"] = (matched_run.get("command") if matched_run else "") or full_args[:120]
+                gobj["tmux_session"] = (matched_run.get("tmux_session") if matched_run else "") or ""
+            elif gobj["state"] not in ("mine", "err"):
+                gobj["state"] = "others"
                 if not gobj["owner_label"]:
                     gobj["owner_label"] = "{}/{}".format(puser, short_cmd) if puser != "?" else short_cmd
                     gobj["owner_elapsed"] = elapsed
+                    gobj["pid"] = pid if pid > 0 else None
+                    gobj["command"] = full_args[:100]
 
         # Parse Disks (with primary flag)
         disk_cfgs = [d for d in server.get("disks", []) if "mount" in d]
@@ -609,6 +634,39 @@ class RemoteProbeManager:
     # Helpers & Step 1 V2 Mock Data
     # ------------------------------------------------------------------
     @staticmethod
+    def _short_gpu_name(raw: str) -> str:
+        s = (raw or "").strip()
+        for prefix in ("NVIDIA GeForce ", "NVIDIA ", "Tesla "):
+            if s.startswith(prefix):
+                s = s[len(prefix):]
+        s = s.replace("-SXM4-80GB", " 80G").replace("-PCIE-80GB", " 80G").replace("-SXM4-40GB", " 40G")
+        return s[:18]
+
+    @staticmethod
+    def _short_run_label(run_id: str) -> str:
+        parts = str(run_id or "").split("_")
+        if len(parts) >= 3 and len(parts[0]) == 8 and parts[0].isdigit() and len(parts[1]) == 4 and parts[1].isdigit():
+            return "_".join(parts[2:])
+        return str(run_id or "")
+
+    @staticmethod
+    def _extract_error_summary(rec: Dict[str, Any]) -> str:
+        if rec.get("error_summary"):
+            return str(rec["error_summary"])
+        if rec.get("live_warning"):
+            return str(rec["live_warning"])
+        tail = rec.get("error_tail") or []
+        if isinstance(tail, list):
+            for ln in reversed(tail):
+                s = str(ln).strip()
+                if s and not s.startswith("["):
+                    return s[:140]
+            if tail:
+                return str(tail[-1]).strip()[:140]
+        code = rec.get("exit_code")
+        return "进程非零退出（exit_code={}）".format(code) if code is not None else "运行异常退出"
+
+    @staticmethod
     def _shorten_cmd(args: str) -> str:
         s = (args or "").strip()
         if not s:
@@ -657,6 +715,11 @@ class RemoteProbeManager:
                         "owner_label": "",
                         "owner_elapsed": "",
                         "project_id": None,
+                        "run_id": None,
+                        "exp_label": "",
+                        "pid": None,
+                        "command": "",
+                        "tmux_session": "",
                         "processes": [],
                     },
                     {
@@ -666,9 +729,14 @@ class RemoteProbeManager:
                         "mem_total_gb": 24.0,
                         "util_pct": 94,
                         "state": "mine",
-                        "owner_label": "sdft-paper",
+                        "owner_label": "dev40_s1",
                         "owner_elapsed": "2h14m",
                         "project_id": "sdft-paper",
+                        "run_id": "20261207_0955_dev40_s1",
+                        "exp_label": "dev40_s1",
+                        "pid": 48211,
+                        "command": "bash run_s1.sh --split dev40 --seed 42 --lr 2e-5",
+                        "tmux_session": "bp_s1_drv",
                         "processes": [
                             {"pid": 48211, "user": "me", "cmd": "sdft_train.py", "elapsed": "2h14m", "mem_gb": 9.8, "is_mine": True, "project_id": "sdft-paper"}
                         ],
@@ -679,10 +747,15 @@ class RemoteProbeManager:
                         "mem_used_gb": 20.3,
                         "mem_total_gb": 24.0,
                         "util_pct": 0,
-                        "state": "busy",
+                        "state": "others",
                         "owner_label": "alice/llm-infer",
                         "owner_elapsed": "6h29m",
                         "project_id": None,
+                        "run_id": None,
+                        "exp_label": "",
+                        "pid": 31094,
+                        "command": "python llm_infer.py --port 8012",
+                        "tmux_session": "",
                         "processes": [
                             {"pid": 31094, "user": "alice", "cmd": "llm-infer", "elapsed": "6h29m", "mem_gb": 20.2, "is_mine": False}
                         ],
@@ -693,10 +766,15 @@ class RemoteProbeManager:
                         "mem_used_gb": 13.4,
                         "mem_total_gb": 24.0,
                         "util_pct": 100,
-                        "state": "busy",
-                        "owner_label": "alice/bench",
+                        "state": "others",
+                        "owner_label": "alice/bench-probe",
                         "owner_elapsed": "4h29m",
                         "project_id": None,
+                        "run_id": None,
+                        "exp_label": "",
+                        "pid": 35920,
+                        "command": "python bench_probe.py --split full",
+                        "tmux_session": "",
                         "processes": [
                             {"pid": 35920, "user": "alice", "cmd": "bench-probe", "elapsed": "4h29m", "mem_gb": 13.4, "is_mine": False}
                         ],
@@ -713,6 +791,7 @@ class RemoteProbeManager:
                     "sdft-paper": [
                         {
                             "run_id": "20261207_0955_dev40_s1",
+                            "exp_label": "dev40_s1",
                             "project_id": "sdft-paper",
                             "status": "running",
                             "live_status": "running",
@@ -721,12 +800,14 @@ class RemoteProbeManager:
                             "server": sid,
                             "ssh_host": "mock-gpu-3090",
                             "gpus": "1",
+                            "pid": 48211,
                             "tmux_session": "bp_s1_drv",
                             "command": "bash run_s1.sh --split dev40 --seed 42 --lr 2e-5",
                             "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0955_dev40_s1.log",
                         },
                         {
                             "run_id": "20261207_1042_s1_bs4_oom",
+                            "exp_label": "s1_bs4_oom",
                             "project_id": "sdft-paper",
                             "status": "failed",
                             "exit_code": 1,
@@ -734,9 +815,11 @@ class RemoteProbeManager:
                             "duration": "11m44s",
                             "server": sid,
                             "ssh_host": "mock-gpu-3090",
-                            "gpus": "0,1",
+                            "gpus": "0",
+                            "pid": 41008,
                             "tmux_session": "bp_s1_bs4",
                             "command": "bash run_s1.sh --split dev40 --micro_bs 4 --lr 2e-5",
+                            "error_summary": "CUDA out of memory: Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total)",
                             "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0218_s1_bs32_oom.log",
                         },
                     ],
@@ -757,30 +840,74 @@ class RemoteProbeManager:
             "gpus": [
                 {
                     "index": 0,
-                    "name": "A800 80GB",
+                    "name": "A800 80G",
                     "mem_used_gb": 14.8,
                     "mem_total_gb": 80.0,
                     "util_pct": 91,
                     "state": "mine",
-                    "owner_label": "cs336-r1",
+                    "owner_label": "fsdp2_sft",
                     "owner_elapsed": "38m",
                     "project_id": "cs336-r1",
+                    "run_id": "20261207_1930_fsdp2_sft",
+                    "exp_label": "fsdp2_sft",
+                    "pid": 22310,
+                    "command": "torchrun --nproc_per_node=1 train_fsdp2.py --micro_bs 2 --grad_accum 8 --lr 2e-5",
+                    "tmux_session": "fsdp_r1",
                     "processes": [
                         {"pid": 22310, "user": "me", "cmd": "train_fsdp2.py", "elapsed": "38m", "mem_gb": 14.8, "is_mine": True, "project_id": "cs336-r1"}
                     ],
                 },
-                {"index": 1, "name": "A800 80GB", "mem_used_gb": 11.2, "mem_total_gb": 80.0, "util_pct": 92, "state": "mine", "owner_label": "sdft-paper", "owner_elapsed": "52m", "project_id": "sdft-paper", "processes": [{"pid": 24118, "user": "me", "cmd": "sdft_kl01.py", "elapsed": "52m", "mem_gb": 11.2, "is_mine": True, "project_id": "sdft-paper"}]},
-                {"index": 2, "name": "A800 80GB", "mem_used_gb": 0.0, "mem_total_gb": 80.0, "util_pct": 0, "state": "idle", "owner_label": "", "owner_elapsed": "", "project_id": None, "processes": []},
+                {
+                    "index": 1,
+                    "name": "A800 80G",
+                    "mem_used_gb": 11.2,
+                    "mem_total_gb": 80.0,
+                    "util_pct": 92,
+                    "state": "mine",
+                    "owner_label": "s1_kl01_ablation",
+                    "owner_elapsed": "52m",
+                    "project_id": "sdft-paper",
+                    "run_id": "20261207_1015_s1_kl01_ablation",
+                    "exp_label": "s1_kl01_ablation",
+                    "pid": 24118,
+                    "command": "bash run_s1.sh --split dev40 --kl 0.1 --seed 42",
+                    "tmux_session": "s1_kl01",
+                    "processes": [
+                        {"pid": 24118, "user": "me", "cmd": "sdft_kl01.py", "elapsed": "52m", "mem_gb": 11.2, "is_mine": True, "project_id": "sdft-paper"}
+                    ],
+                },
+                {
+                    "index": 2,
+                    "name": "A800 80G",
+                    "mem_used_gb": 0.0,
+                    "mem_total_gb": 80.0,
+                    "util_pct": 0,
+                    "state": "idle",
+                    "owner_label": "",
+                    "owner_elapsed": "",
+                    "project_id": None,
+                    "run_id": None,
+                    "exp_label": "",
+                    "pid": None,
+                    "command": "",
+                    "tmux_session": "",
+                    "processes": [],
+                },
                 {
                     "index": 3,
-                    "name": "A800 80GB",
+                    "name": "A800 80G",
                     "mem_used_gb": 46.2,
                     "mem_total_gb": 80.0,
                     "util_pct": 88,
-                    "state": "busy",
-                    "owner_label": "bob/vllm",
+                    "state": "others",
+                    "owner_label": "bob/vllm-server",
                     "owner_elapsed": "14h8m",
                     "project_id": None,
+                    "run_id": None,
+                    "exp_label": "",
+                    "pid": 19402,
+                    "command": "python -m vllm.entrypoints.openai.api_server --tp 1",
+                    "tmux_session": "",
                     "processes": [
                         {"pid": 19402, "user": "bob", "cmd": "vllm-server", "elapsed": "14h8m", "mem_gb": 46.2, "is_mine": False}
                     ],
@@ -792,11 +919,13 @@ class RemoteProbeManager:
             ],
             "tmux": [
                 {"name": "fsdp_r1", "windows": 1, "uptime": "38m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-a800 "tmux attach -t fsdp_r1"'},
+                {"name": "s1_kl01", "windows": 1, "uptime": "52m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-a800 "tmux attach -t s1_kl01"'},
             ],
             "runs_by_project": {
                 "sdft-paper": [
                     {
                         "run_id": "20261207_1015_s1_kl01_ablation",
+                        "exp_label": "s1_kl01_ablation",
                         "project_id": "sdft-paper",
                         "status": "running",
                         "live_status": "running",
@@ -805,6 +934,7 @@ class RemoteProbeManager:
                         "server": sid,
                         "ssh_host": "mock-gpu-a800",
                         "gpus": "1",
+                        "pid": 24118,
                         "tmux_session": "s1_kl01",
                         "command": "bash run_s1.sh --split dev40 --kl 0.1 --seed 42",
                         "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_1015_s1_kl01_ablation.log",
@@ -813,6 +943,7 @@ class RemoteProbeManager:
                 "cs336-r1": [
                     {
                         "run_id": "20261207_1930_fsdp2_sft",
+                        "exp_label": "fsdp2_sft",
                         "project_id": "cs336-r1",
                         "status": "running",
                         "live_status": "running",
@@ -821,6 +952,7 @@ class RemoteProbeManager:
                         "server": sid,
                         "ssh_host": "mock-gpu-a800",
                         "gpus": "0",
+                        "pid": 22310,
                         "tmux_session": "fsdp_r1",
                         "command": "torchrun --nproc_per_node=1 train_fsdp2.py --micro_bs 2 --grad_accum 8 --lr 2e-5",
                         "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261207_1930_fsdp2_sft.log",

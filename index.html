@@ -17,16 +17,19 @@
     --ink-2: #a8b2c6;
     --ink-3: #6c778f;
 
-    /* V2 unified 3-state + accent palette */
+    /* V2/V3 restrained 4-state palette: green=mine, red=our-error, amber=others(muted), gray=idle */
     --green: #3ecf8e;
     --green-bg: rgba(62, 207, 142, 0.12);
-    --green-bd: rgba(62, 207, 142, 0.32);
+    --green-bd: rgba(62, 207, 142, 0.34);
     --red: #f16a6a;
     --red-bg: rgba(241, 106, 106, 0.12);
-    --red-bd: rgba(241, 106, 106, 0.34);
-    --orange: #f59e42;
-    --orange-bg: rgba(245, 158, 66, 0.12);
-    --orange-bd: rgba(245, 158, 66, 0.34);
+    --red-bd: rgba(241, 106, 106, 0.36);
+    --yellow: #a88940;
+    --yellow-bg: rgba(168, 137, 64, 0.10);
+    --yellow-bd: rgba(168, 137, 64, 0.28);
+    --orange: #b8986a;
+    --orange-bg: rgba(184, 152, 106, 0.10);
+    --orange-bd: rgba(184, 152, 106, 0.28);
     --gray-bar: #232a38;
     --gray-dot: #3a4358;
 
@@ -198,6 +201,7 @@
   }
   .pill.green { background: var(--green-bg); border-color: var(--green-bd); color: var(--green); }
   .pill.red { background: var(--red-bg); border-color: var(--red-bd); color: var(--red); }
+  .pill.yellow { background: var(--yellow-bg); border-color: var(--yellow-bd); color: var(--yellow); }
   .pill.orange { background: var(--orange-bg); border-color: var(--orange-bd); color: var(--orange); }
   .pill.gray { background: rgba(168, 178, 198, 0.08); border-color: var(--border); color: var(--ink-2); }
 
@@ -318,9 +322,9 @@
   .cal-day.empty { pointer-events: none; }
 
   /* Box 3: Multi-server panel */
-  .srv-card { padding: 11px 14px; border-bottom: 1px solid var(--border-soft); }
+  .srv-card { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); }
   .srv-card:last-child { border-bottom: none; }
-  .srv-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .srv-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; line-height: 1.3; }
   .srv-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .srv-online { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
   .srv-online.up { background: var(--green); }
@@ -336,41 +340,71 @@
   .srv-btn:disabled { opacity: 0.28; cursor: default; }
 
   .srv-disk {
-    margin-top: 4px; font-size: 12px; color: var(--ink-3);
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-top: 2px; font-size: 11.5px; line-height: 1.3; color: var(--ink-3);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
   }
-  .disk-warn { color: var(--orange); }
+  .disk-warn { color: var(--ink-2); }
   .disk-danger { color: var(--red); font-weight: 600; }
 
-  .gpu-list { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
-  .gpu-row {
-    display: grid;
-    grid-template-columns: 20px 58px 82px 34px minmax(0, 1fr);
-    align-items: center; gap: 7px;
-    padding: 3px 6px; border-radius: 5px; font-size: 12px;
+  .gpu-list { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+  .gpu-card {
+    padding: 4px 8px; border-radius: 6px; line-height: 1.25;
+    background: var(--bg); border: 1px solid var(--border-soft);
   }
-  .gpu-row.mine { background: rgba(62, 207, 142, 0.07); }
-  .gpu-row.mine.clickable { cursor: pointer; }
-  .gpu-row.mine.clickable:hover { background: rgba(62, 207, 142, 0.13); }
-  .gpu-idx { color: var(--ink-3); font-family: var(--mono); text-align: right; }
-  .gpu-bar { height: 6px; border-radius: 99px; background: var(--gray-bar); overflow: hidden; }
+  .gpu-card.err, .gpu-card.has-err { border-color: var(--red-bd); background: rgba(241, 106, 106, 0.075); }
+  .gpu-card.clickable { cursor: pointer; }
+  .gpu-card.clickable:hover { border-color: var(--border); background: var(--panel-2); }
+  .gpu-card.has-err.clickable:hover { border-color: var(--red-bd); background: rgba(241, 106, 106, 0.125); }
+  .gpu-card-err {
+    margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--red-bd);
+    font-size: 11.5px; line-height: 1.25; color: var(--red); display: flex; align-items: center; gap: 5px;
+    cursor: pointer;
+  }
+  .gpu-card-err-txt { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gpu-card-top {
+    display: flex; align-items: center; gap: 7px; font-size: 11.5px;
+  }
+  .gpu-idx { color: var(--ink-2); font-family: var(--mono); font-weight: 600; white-space: nowrap; min-width: 34px; }
+  .gpu-bar { flex: 1; height: 5px; border-radius: 99px; background: var(--gray-bar); overflow: hidden; }
   .gpu-bar-fill { height: 100%; border-radius: 99px; }
   .gpu-bar-fill.mine { background: var(--green); }
-  .gpu-bar-fill.busy { background: var(--red); }
+  .gpu-bar-fill.err { background: var(--red); }
+  .gpu-bar-fill.others { background: var(--yellow); }
   .gpu-bar-fill.idle { background: transparent; }
-  .gpu-mem { font-family: var(--mono); color: var(--ink-2); white-space: nowrap; text-align: right; }
-  .gpu-util { font-family: var(--mono); color: var(--ink-3); white-space: nowrap; text-align: right; }
+  .gpu-mem { font-family: var(--mono); color: var(--ink-2); white-space: nowrap; }
+  .gpu-util { font-family: var(--mono); color: var(--ink-3); white-space: nowrap; min-width: 28px; text-align: right; }
+  .gpu-idle-tag { font-size: 11.5px; color: var(--ink-3); opacity: 0.72; white-space: nowrap; }
+  .gpu-card-sub {
+    margin-top: 2px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;
+  }
   .gpu-owner {
     min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    display: flex; align-items: center; gap: 5px;
+    display: flex; align-items: center; gap: 6px;
   }
-  .gpu-owner.mine { color: var(--green); }
-  .gpu-owner.busy { color: var(--red); }
+  .gpu-owner.mine { color: var(--ink); font-weight: 600; }
+  .gpu-owner.err { color: var(--red); }
+  .gpu-owner.others { color: var(--ink-3); }
   .gpu-owner.idle { color: var(--ink-3); opacity: 0.72; }
+  .gpu-elapsed { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); white-space: nowrap; flex-shrink: 0; }
   .gpu-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
   .gpu-dot.mine { background: var(--green); }
-  .gpu-dot.busy { background: var(--red); }
-  .gpu-dot.idle { background: var(--gray-dot); opacity: 0.6; }
+  .gpu-dot.err { background: var(--red); }
+  .gpu-dot.others { background: var(--yellow); }
+  .gpu-dot.idle { background: var(--gray-dot); opacity: 0.65; }
+  .srv-legend { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: var(--ink-3); opacity: 0.82; flex-wrap: wrap; }
+  .srv-legend span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .link-subtle {
+    font-size: 11.5px; color: var(--ink-3); padding: 2px 6px; border-radius: 5px;
+    border: 1px solid transparent; transition: color 0.12s, background 0.12s, border-color 0.12s;
+  }
+  .link-subtle:hover { color: var(--ink); background: var(--panel-2); border-color: var(--border); }
+  .srv-err-row {
+    margin-top: 7px; padding: 6px 9px; border-radius: 6px; cursor: pointer;
+    background: var(--red-bg); border: 1px solid var(--red-bd);
+    font-size: 12px; color: var(--red); display: flex; align-items: center; gap: 6px;
+  }
+  .srv-err-row:hover { background: rgba(241, 106, 106, 0.18); }
+  .srv-err-text { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Single project tabs */
   .tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border-soft); }
@@ -389,16 +423,62 @@
   }
   @media (max-width: 1040px) { .ov-grid { grid-template-columns: 1fr; } }
 
-  /* Remote run brief strip inside project overview */
-  .run-row {
+  /* Single-project detailed server & per-GPU panel (compact hairline list) */
+  .psrv-block { padding: 8px 14px; border-bottom: 1px solid var(--border-soft); }
+  .psrv-block:last-child { border-bottom: none; }
+  .psrv-head {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px 0; border-bottom: 1px solid var(--border-soft); font-size: 13.5px;
+    flex-wrap: wrap; row-gap: 2px; margin-bottom: 5px; line-height: 1.3;
   }
-  .run-row:last-child { border-bottom: none; padding-bottom: 0; }
-  .run-row:first-child { padding-top: 0; }
-  .run-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-  .run-cmd { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .run-meta { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+  .psrv-head-l { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+  .psrv-head-r { display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--ink-2); }
+  .pgpu-list {
+    display: flex; flex-direction: column;
+    border: 1px solid var(--border-soft); border-radius: 7px; overflow: hidden; background: var(--bg);
+  }
+  .pgpu-row {
+    padding: 4px 10px; line-height: 1.28;
+    border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
+  }
+  .pgpu-row:last-child { border-bottom: none; }
+  .pgpu-row.mine-self { border-left-color: var(--green); background: rgba(62, 207, 142, 0.03); }
+  .pgpu-row.err, .pgpu-row.has-err { border-left-color: var(--red); background: rgba(241, 106, 106, 0.08); }
+  .pgpu-row .btn-sm { padding: 1px 7px; font-size: 11px; line-height: 1.35; }
+  .psrv-calm {
+    padding: 10px 14px; font-size: 13px; color: var(--ink-3);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .psrv-calm-l { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .psrv-ack-wrap { padding: 0 14px 10px; }
+  .pgpu-err-inline {
+    margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--red-bd);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 12px; line-height: 1.28;
+  }
+  .pgpu-err-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1; color: var(--red); }
+  .pgpu-err-reason { font-family: var(--mono); font-size: 11.5px; color: var(--red); word-break: break-word; }
+  .pgpu-top {
+    display: flex; align-items: center; gap: 9px; flex-wrap: wrap; row-gap: 2px; font-size: 12px; min-height: 20px;
+  }
+  .pgpu-id { font-family: var(--mono); font-weight: 700; color: var(--ink); min-width: 40px; }
+  .pgpu-model { font-family: var(--mono); font-size: 11px; color: var(--ink-3); min-width: 60px; }
+  .pgpu-bar { width: 104px; height: 5px; border-radius: 99px; background: var(--gray-bar); overflow: hidden; flex-shrink: 0; }
+  .pgpu-mem { font-family: var(--mono); color: var(--ink-2); min-width: 70px; text-align: right; white-space: nowrap; }
+  .pgpu-util { font-family: var(--mono); color: var(--ink-3); min-width: 32px; text-align: right; white-space: nowrap; }
+  .pgpu-who { flex: 1; min-width: 140px; display: flex; align-items: center; gap: 5px; overflow: hidden; }
+  .pgpu-who-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pgpu-who-txt.clickable { cursor: pointer; text-decoration: underline; text-decoration-color: rgba(62, 207, 142, 0.4); }
+  .pgpu-right { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; flex-shrink: 0; font-size: 11.5px; color: var(--ink-3); }
+  .pgpu-cmd {
+    margin-top: 1px; padding-left: 49px; font-family: var(--mono); font-size: 11px; line-height: 1.25; color: var(--ink-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .err-run-card {
+    margin-top: 7px; padding: 8px 11px; border-radius: 7px;
+    background: var(--red-bg); border: 1px solid var(--red-bd); border-left: 3px solid var(--red);
+  }
+  .err-run-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+  .err-run-reason { margin-top: 4px; font-family: var(--mono); font-size: 12px; color: var(--red); word-break: break-word; }
 
   /* Slim Decision cards */
   .dec-card {
@@ -648,7 +728,8 @@
     decNotes: lsGet(LS.decNotes, {}),     // { "pid:did": noteText }
     decHistOpen: {},                      // { pid: bool }
     rmStageOpen: {},                      // { "pid:sidx": bool } for done stages
-    ackedRunsOpen: {},                    // { pid: bool }
+    ackedRunsOpen: {},                    // { "pid:sid": bool }
+    projSrvCollapsed: {},                 // { "pid:sid": bool }
     selectedRecordIds: {},                // { pid: [id, ...] }
     recLimit: {},                         // { pid: number }
     drawer: null,                         // { pid, rowId, logOpen, logLoading, logData }
@@ -1182,40 +1263,119 @@
     `;
   }
 
+  function projectShortName(pid) {
+    if (!pid || !state.local) return pid || "";
+    const p = (state.local.projects || []).find(x => x.id === pid);
+    return (p && p.name) || pid;
+  }
+
+  function parseGpuIndices(gpusStr) {
+    if (gpusStr == null) return [];
+    return String(gpusStr).split(/[\s,]+/).filter(x => /^\d+$/.test(x)).map(Number);
+  }
+
+  function normGpuState(st) {
+    if (st === "mine" || st === "err" || st === "idle") return st;
+    return "others"; // maps 'others' and legacy 'busy' cleanly to yellow
+  }
+
+  function fmtDiskInline(d) {
+    if (!d) return "";
+    const cls = d.level === "danger" ? "disk-danger" : (d.level === "warn" ? "disk-warn" : "");
+    const avail = d.avail_gb != null ? `${d.avail_gb}G` : "N/A";
+    return `<span class="mono ${cls}">${d.level === "danger" ? "● " : ""}${esc(d.mount)} 剩 ${avail}</span>`;
+  }
+
   function renderServersBox() {
     const ordered = getOrderedServers();
+    const activeProjs = ((state.local && state.local.projects) || []).filter(p => !p.archived);
+    const activeFailByServer = {};
+    for (const p of activeProjs) {
+      const sig = getProjectSignals(p.id);
+      for (const r of sig.runs) {
+        if (sig.activeFailedIds.has(r.run_id) && r.server) {
+          (activeFailByServer[r.server] = activeFailByServer[r.server] || []).push({ proj: p, run: r });
+        }
+      }
+    }
+
     const cards = ordered.map((srvCfg, idx) => {
       const live = state.remote.servers[srvCfg.id] || null;
       const collapsed = !!state.srvCollapsed[srvCfg.id];
       const online = live ? !!live.online : null;
       const gpus = (live && live.gpus) || [];
-      const idleCount = gpus.filter(g => g.state === "idle").length;
+      const idleCount = gpus.filter(g => normGpuState(g.state) === "idle").length;
       const cpuText = live && live.cpu_pct != null ? `CPU ${live.cpu_pct}%` : "";
       const disks = (live && live.disks) || [];
       const primaryDisk = disks.find(d => d.primary) || disks[0] || null;
       const alertDisks = disks.filter(d => d !== primaryDisk && (d.level === "warn" || d.level === "danger"));
+      const srvErrs = activeFailByServer[srvCfg.id] || [];
+      const errByGpu = {};
+      const orphanErrs = [];
+      const gpuIndexSet = new Set(gpus.map(g => g.index));
+      for (const item of srvErrs) {
+        const idxs = parseGpuIndices(item.run.gpus).filter(i => gpuIndexSet.has(i));
+        if (idxs.length > 0) {
+          for (const gi of idxs) (errByGpu[gi] = errByGpu[gi] || []).push(item);
+        } else {
+          orphanErrs.push(item);
+        }
+      }
 
-      const fmtDisk = d => {
-        if (!d) return "";
-        const cls = d.level === "danger" ? "disk-danger" : (d.level === "warn" ? "disk-warn" : "");
-        const avail = d.avail_gb != null ? `${d.avail_gb}G` : "N/A";
-        return `<span class="mono ${cls}">${d.level === "danger" ? "● " : ""}${esc(d.mount)} 剩 ${avail}</span>`;
-      };
-
-      const gpuRows = gpus.map(g => {
+      const gpuCards = gpus.map(g => {
         const pct = g.mem_total_gb > 0 ? Math.min(100, Math.round((g.mem_used_gb / g.mem_total_gb) * 100)) : 0;
-        const st = g.state || "idle";
-        const ownerTxt = st === "idle"
-          ? "空闲"
-          : `${g.owner_label || "占用"}${g.owner_elapsed ? " · " + g.owner_elapsed : ""}`;
-        const navAttr = (st === "mine" && g.project_id) ? `data-nav-project="${esc(g.project_id)}"` : "";
+        const st = normGpuState(g.state);
+        const gErrs = errByGpu[g.index] || [];
+        const hasErr = gErrs.length > 0;
+        let ownerTxt = "空闲";
+        if (st === "mine" || st === "err") {
+          const pname = g.project_id ? projectShortName(g.project_id) : "我的任务";
+          const exp = g.exp_label || g.owner_label || "";
+          ownerTxt = exp && exp !== g.project_id ? `${pname} · ${exp}` : pname;
+        } else if (st === "others") {
+          ownerTxt = g.owner_label || "他人占用";
+        }
+        const navTarget = ((st === "mine" || st === "err") && g.project_id)
+          ? g.project_id
+          : (hasErr ? gErrs[0].proj.id : null);
+        const navAttr = navTarget ? `data-nav-project="${esc(navTarget)}"` : "";
+        const errLinesHtml = gErrs.map(({ proj, run }) => {
+          const exp = run.exp_label || run.run_id;
+          const reason = run.error_summary || run.live_warning || "运行异常退出";
+          return `
+            <div class="gpu-card-err" data-nav-project="${esc(proj.id)}" title="${esc(reason)}">
+              <span class="gpu-dot err"></span>
+              <span class="gpu-card-err-txt"><strong>${esc(proj.name)}</strong> · ${esc(exp)} · ${esc(reason)}</span>
+            </div>
+          `;
+        }).join("");
         return `
-          <div class="gpu-row ${st} ${navAttr ? "clickable" : ""}" ${navAttr} title="${esc(g.name || "")} · ${esc(ownerTxt)}">
-            <span class="gpu-idx">${g.index}</span>
-            <span class="gpu-bar"><span class="gpu-bar-fill ${st}" style="display:block;width:${st === "idle" ? 0 : Math.max(4, pct)}%"></span></span>
-            <span class="gpu-mem">${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G</span>
-            <span class="gpu-util">${g.util_pct}%</span>
-            <span class="gpu-owner ${st}"><span class="gpu-dot ${st}"></span><span style="overflow:hidden;text-overflow:ellipsis;">${esc(ownerTxt)}</span></span>
+          <div class="gpu-card ${st} ${hasErr ? "has-err" : ""} ${navAttr ? "clickable" : ""}" ${navAttr} title="${esc(g.name || "")} · ${esc(ownerTxt)}${g.command ? "\n" + esc(g.command) : ""}">
+            <div class="gpu-card-top">
+              <span class="gpu-idx" style="${hasErr ? "color:var(--red);" : ""}">GPU ${g.index}</span>
+              <span class="gpu-bar"><span class="gpu-bar-fill ${st}" style="display:block;width:${st === "idle" ? 0 : Math.max(4, pct)}%"></span></span>
+              <span class="gpu-mem">${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G</span>
+              <span class="gpu-util">${g.util_pct}%</span>
+              ${st === "idle" ? `<span class="gpu-idle-tag">空闲</span>` : ""}
+            </div>
+            ${st !== "idle" ? `
+              <div class="gpu-card-sub">
+                <span class="gpu-owner ${st}"><span class="gpu-dot ${st}"></span><span style="overflow:hidden;text-overflow:ellipsis;">${esc(ownerTxt)}</span></span>
+                ${g.owner_elapsed ? `<span class="gpu-elapsed">${esc(g.owner_elapsed)}</span>` : ""}
+              </div>
+            ` : ""}
+            ${errLinesHtml}
+          </div>
+        `;
+      }).join("");
+
+      const errStrips = orphanErrs.map(({ proj, run }) => {
+        const exp = run.exp_label || run.run_id;
+        const reason = run.error_summary || run.live_warning || "运行异常退出";
+        return `
+          <div class="srv-err-row" data-nav-project="${esc(proj.id)}" title="${esc(reason)}">
+            <span class="gpu-dot err"></span>
+            <span class="srv-err-text"><strong>${esc(proj.name)}</strong> · ${esc(exp)} · ${esc(reason)}</span>
           </div>
         `;
       }).join("");
@@ -1224,7 +1384,7 @@
         <div class="srv-card">
           <div class="srv-head">
             <div class="srv-title-wrap">
-              <span class="srv-online ${online === false ? "down" : "up"}"></span>
+              ${online === false ? `<span class="srv-online down" title="服务器离线或 SSH 超时"></span>` : ""}
               <span class="srv-name" title="${esc(srvCfg.name)}">${esc(srvCfg.name)}</span>
             </div>
             <div class="srv-stats mono">
@@ -1239,12 +1399,13 @@
           </div>
 
           <div class="srv-disk">
-            ${primaryDisk ? fmtDisk(primaryDisk) : `<span class="mono">${live ? "无磁盘配置" : "探测中…"}</span>`}
-            ${alertDisks.map(d => `<span>·</span>${fmtDisk(d)}`).join("")}
+            ${primaryDisk ? fmtDiskInline(primaryDisk) : `<span class="mono">${live ? "无磁盘配置" : "探测中…"}</span>`}
+            ${alertDisks.map(d => `<span>·</span>${fmtDiskInline(d)}`).join("")}
             ${live && live.error ? `<span class="disk-danger">${esc(live.error)}</span>` : ""}
           </div>
 
-          ${!collapsed && gpus.length > 0 ? `<div class="gpu-list">${gpuRows}</div>` : ""}
+          ${!collapsed && gpus.length > 0 ? `<div class="gpu-list">${gpuCards}</div>` : ""}
+          ${!collapsed && errStrips ? errStrips : ""}
         </div>
       `;
     }).join("");
@@ -1253,7 +1414,15 @@
       <section class="box">
         <div class="box-head">
           <div class="box-title">服务器资源</div>
-          <span class="box-meta mono">${state.remote.queried_at ? state.remote.queried_at.slice(11, 16) : "—"}</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="srv-legend">
+              <span><i class="gpu-dot mine"></i>我</span>
+              <span><i class="gpu-dot err"></i>异</span>
+              <span><i class="gpu-dot others"></i>他</span>
+              <span><i class="gpu-dot idle"></i>空</span>
+            </span>
+            <span class="box-meta mono">${state.remote.queried_at ? state.remote.queried_at.slice(11, 16) : "—"}</span>
+          </div>
         </div>
         ${cards || `<div class="box-body"><div class="empty-calm">尚未配置服务器</div></div>`}
       </section>
@@ -1277,69 +1446,224 @@
   // ------------------------------------------------------------------
   function renderProjectOverview(pid, pdata) {
     const proj = pdata.project || {};
+    const projCfg = (state.local.projects || []).find(p => p.id === pid) || {};
+    const boundSrvIds = Array.isArray(projCfg.servers) ? projCfg.servers : [];
 
-    // 1. Top Full-Width Strip: ALL running + ALL unhandled failed/interrupted (no 3-item cap; hides when empty)
+    // 1. Top Full-Width: "远端运行与异常" -> Pure 2-color project view: ONLY this project's running / failed GPUs
+    //    (Complete physical card list & free GPU lookup lives on Global Home)
     const sig = getProjectSignals(pid);
-    const activeFailRuns = [];
-    const runningRuns = [];
-    const ackedFailRuns = [];
-    for (const r of sig.runs) {
-      const st = r.live_status || r.status;
-      if (st === "running") {
-        runningRuns.push(r);
-      } else if (st === "failed" || st === "interrupted") {
-        if (sig.activeFailedIds.has(r.run_id)) activeFailRuns.push(r);
-        else if (state.ackRuns[r.run_id]) ackedFailRuns.push(r);
-      }
-    }
-    const visibleRuns = activeFailRuns.concat(runningRuns);
     let runsBoxHtml = "";
-    if (visibleRuns.length > 0) {
-      const renderRunRow = (r, isAckedRow) => {
+    if (boundSrvIds.length > 0) {
+      const allSrvCfgs = (state.local && state.local.servers) || [];
+      const allAckedFails = [];
+      const srvIdleSummaries = [];
+      const activeSrvBlocks = [];
+
+      const renderFailCard = (r, isAcked) => {
         const st = r.live_status || r.status;
-        const isActiveFail = !isAckedRow && sig.activeFailedIds.has(r.run_id);
-        const dot = isActiveFail ? "red" : (st === "running" ? "green" : "silent");
-        const stText = st === "running" ? "运行中" : st === "failed" ? "失败" : "疑似中断";
-        const attachCmd = r.tmux_session && r.ssh_host ? `ssh -t ${r.ssh_host} "tmux attach -t ${r.tmux_session}"` : "";
+        const stText = st === "interrupted" ? "疑似中断" : "失败";
+        const exp = r.exp_label || r.run_id;
+        const reason = r.error_summary || r.live_warning || "运行异常退出";
+        const srvObj = allSrvCfgs.find(s => s.id === r.server);
+        const srvLbl = srvObj ? srvObj.name : (r.server || "");
         return `
-          <div class="run-row">
-            <div class="run-left">
-              <span class="sb-dot ${dot}"></span>
-              <span class="pill ${dot === "green" ? "green" : dot === "red" ? "red" : "gray"}">${stText}</span>
-              <span class="run-cmd mono" title="${esc(r.command || r.run_id)}">${esc(r.run_id || r.command)}</span>
-              <span class="run-meta mono">${esc(r.server || "")}${r.gpus ? " · GPU " + esc(r.gpus) : ""}${r.duration ? " · " + esc(r.duration) : ""}</span>
+          <div class="err-run-card" style="${isAcked ? "opacity:0.68;" : ""}">
+            <div class="err-run-top">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="pill red">${stText}</span>
+                <strong class="mono">${esc(exp)}</strong>
+                <span class="box-meta mono">${srvLbl ? esc(srvLbl) + " · " : ""}${r.gpus ? "GPU " + esc(r.gpus) : ""}${r.duration ? " · 耗时 " + esc(r.duration) : ""}${r.pid ? " · PID " + r.pid : ""}</span>
+              </div>
+              ${isAcked
+                ? `<button class="btn btn-sm" style="color:var(--ink-3);" data-unack-run="${esc(r.run_id)}">恢复提醒</button>`
+                : `<button class="btn btn-sm" data-ack-run="${esc(r.run_id)}" title="消除该失败项的红灯提醒（不删远端日志）">知道了</button>`
+              }
             </div>
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              ${isActiveFail ? `<button class="btn btn-sm" data-ack-run="${esc(r.run_id)}" title="消除该失败项的红灯提醒（不删远端日志）">知道了</button>` : ""}
-              ${isAckedRow ? `<button class="btn btn-sm" style="color:var(--ink-3);" data-unack-run="${esc(r.run_id)}" title="恢复红灯提醒">恢复提醒</button>` : ""}
-              ${attachCmd && st === "running" ? `<button class="btn btn-sm mono" data-copy-text="${esc(attachCmd)}" data-copy-label="已复制 tmux attach">tmux attach</button>` : ""}
-            </div>
+            <div class="err-run-reason">${esc(reason)}</div>
           </div>
         `;
       };
-      const ackOpen = !!state.ackedRunsOpen[pid];
-      const ackFooter = ackedFailRuns.length > 0 ? `
-        <div class="dec-hist">
-          <button class="todo-done-toggle" data-toggle-acked-runs="${esc(pid)}">
-            ${ackOpen ? "▾" : "▸"} 已忽略异常 (${ackedFailRuns.length})
-          </button>
-          ${ackOpen ? `<div style="margin-top:6px;">${ackedFailRuns.map(r => renderRunRow(r, true)).join("")}</div>` : ""}
+
+      for (const sid of boundSrvIds) {
+        const srvCfg = allSrvCfgs.find(s => s.id === sid) || { id: sid, name: sid };
+        const live = state.remote.servers[sid] || null;
+        const foldKey = `${pid}:${sid}`;
+        const collapsed = !!state.projSrvCollapsed[foldKey];
+        const gpus = (live && live.gpus) || [];
+        const idleCount = gpus.filter(g => normGpuState(g.state) === "idle").length;
+        const cpuText = live && live.cpu_pct != null ? `CPU ${live.cpu_pct}%` : "";
+        const disks = (live && live.disks) || [];
+        const primaryDisk = disks.find(d => d.primary) || disks[0] || null;
+        const dangerDisks = disks.filter(d => d !== primaryDisk && d.level === "danger");
+        const hasDiskDanger = (primaryDisk && primaryDisk.level === "danger") || dangerDisks.length > 0;
+        const isOffline = !!(live && (live.online === false || live.error));
+        const sshHost = (live && live.ssh_host) || srvCfg.ssh_host || "";
+
+        if (gpus.length > 0) {
+          srvIdleSummaries.push(`${srvCfg.name.split("·")[0].trim()} 空 ${idleCount}/${gpus.length}`);
+        } else if (!live) {
+          srvIdleSummaries.push(`${srvCfg.name.split("·")[0].trim()} 探测中…`);
+        }
+
+        // Map active unhandled failures onto their GPU row(s); fallback only if gpus unknown
+        const srvRuns = sig.runs.filter(r => r.server === sid);
+        const srvActiveFails = srvRuns.filter(r => sig.activeFailedIds.has(r.run_id));
+        const srvAckedFails = srvRuns.filter(r => {
+          const st = r.live_status || r.status;
+          return (st === "failed" || st === "interrupted") && !sig.activeFailedIds.has(r.run_id) && !!state.ackRuns[r.run_id];
+        });
+        for (const af of srvAckedFails) allAckedFails.push(af);
+
+        const pGpuIndexSet = new Set(gpus.map(g => g.index));
+        const pErrByGpu = {};
+        const pOrphanFails = [];
+        for (const r of srvActiveFails) {
+          const idxs = parseGpuIndices(r.gpus).filter(i => pGpuIndexSet.has(i));
+          if (idxs.length > 0) {
+            for (const gi of idxs) (pErrByGpu[gi] = pErrByGpu[gi] || []).push(r);
+          } else {
+            pOrphanFails.push(r);
+          }
+        }
+
+        // Filter strictly to THIS project's running or failed GPUs
+        const projGpus = gpus.filter(g => {
+          const st = normGpuState(g.state);
+          const isSelfActive = (st === "mine" || st === "err") && g.project_id === pid;
+          const hasSelfErr = (pErrByGpu[g.index] || []).length > 0;
+          return isSelfActive || hasSelfErr;
+        });
+
+        // Skip quiet servers unless they have this project's GPUs, orphan fails, offline error, or disk danger
+        if (projGpus.length === 0 && pOrphanFails.length === 0 && !isOffline && !hasDiskDanger) {
+          continue;
+        }
+
+        const gpuRowsHtml = projGpus.map(g => {
+          const st = normGpuState(g.state);
+          const gFails = pErrByGpu[g.index] || [];
+          const hasErr = gFails.length > 0;
+          const pct = g.mem_total_gb > 0 ? Math.min(100, Math.round((g.mem_used_gb / g.mem_total_gb) * 100)) : 0;
+          const isSelfRunning = st === "mine" && g.project_id === pid;
+          const isSelfLiveErr = st === "err" && g.project_id === pid;
+          const rowCls = (hasErr || isSelfLiveErr) ? "has-err" : "mine-self";
+          const barCls = isSelfLiveErr ? "err" : (isSelfRunning ? "mine" : (st === "others" ? "others" : (st === "mine" ? "mine" : "idle")));
+
+          let whoHtml = "";
+          if (isSelfRunning) {
+            const exp = g.exp_label || g.owner_label || "运行中";
+            whoHtml = `<span class="gpu-dot mine"></span><span class="pgpu-who-txt" style="color:var(--ink);font-weight:600;">${esc(exp)}</span>`;
+          } else if (isSelfLiveErr) {
+            const exp = g.exp_label || g.owner_label || "异常任务";
+            whoHtml = `<span class="gpu-dot err"></span><span class="pgpu-who-txt" style="color:var(--red);font-weight:600;">${esc(exp)}</span>`;
+          } else if (st === "idle") {
+            whoHtml = `<span class="pgpu-who-txt" style="color:var(--ink-3);">当前已释放（空闲）</span>`;
+          } else if (st === "others") {
+            whoHtml = `<span class="pgpu-who-txt" style="color:var(--ink-3);">当前被 ${esc(g.owner_label || "他人")} 占用</span>`;
+          } else if (st === "mine") {
+            whoHtml = `<span class="pgpu-who-txt" style="color:var(--ink-3);">当前运行 ${esc(projectShortName(g.project_id))}</span>`;
+          }
+
+          const attachCmd = (g.tmux_session && sshHost) ? `ssh -t ${sshHost} "tmux attach -t ${g.tmux_session}"` : "";
+          const showCmd = (isSelfRunning || isSelfLiveErr) && g.command;
+          const inlineErrHtml = gFails.map(r => {
+            const fst = r.live_status || r.status;
+            const stText = fst === "interrupted" ? "疑似中断" : "失败";
+            const exp = r.exp_label || r.run_id;
+            const reason = r.error_summary || r.live_warning || "运行异常退出";
+            return `
+              <div class="pgpu-err-inline">
+                <div class="pgpu-err-left">
+                  <span class="pill red">${stText}</span>
+                  <strong class="mono">${esc(exp)}</strong>
+                  <span class="box-meta mono">${r.duration ? "耗时 " + esc(r.duration) : ""}${r.pid ? " · PID " + r.pid : ""}</span>
+                  <span class="pgpu-err-reason">${esc(reason)}</span>
+                </div>
+                <button class="btn btn-sm" data-ack-run="${esc(r.run_id)}" title="消除该失败项的红灯提醒（不删远端日志）">知道了</button>
+              </div>
+            `;
+          }).join("");
+
+          return `
+            <div class="pgpu-row ${rowCls}">
+              <div class="pgpu-top">
+                <span class="pgpu-id" style="${(hasErr || isSelfLiveErr) ? "color:var(--red);" : ""}">GPU ${g.index}</span>
+                <span class="pgpu-model">${esc(g.name || "")}</span>
+                <span class="pgpu-bar"><span class="gpu-bar-fill ${barCls}" style="display:block;width:${st === "idle" ? 0 : Math.max(4, pct)}%"></span></span>
+                <span class="pgpu-mem">${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G</span>
+                <span class="pgpu-util">${g.util_pct}%</span>
+                <div class="pgpu-who">${whoHtml}</div>
+                <div class="pgpu-right mono">
+                  ${(isSelfRunning || isSelfLiveErr) && g.pid ? `<span>PID ${g.pid}</span>` : ""}
+                  ${(isSelfRunning || isSelfLiveErr) && g.owner_elapsed ? `<span>${esc(g.owner_elapsed)}</span>` : ""}
+                  ${attachCmd && (isSelfRunning || isSelfLiveErr) ? `<button class="btn btn-sm mono" data-copy-text="${esc(attachCmd)}" data-copy-label="已复制 tmux attach (${esc(g.tmux_session)})">tmux: ${esc(g.tmux_session)}</button>` : ""}
+                </div>
+              </div>
+              ${showCmd ? `<div class="pgpu-cmd" title="${esc(g.command)}">$ ${esc(g.command)}</div>` : ""}
+              ${inlineErrHtml}
+            </div>
+          `;
+        }).join("");
+
+        activeSrvBlocks.push(`
+          <div class="psrv-block">
+            <div class="psrv-head">
+              <div class="psrv-head-l">
+                ${isOffline ? `<span class="srv-online down" title="服务器离线或 SSH 超时"></span>` : ""}
+                <span style="font-weight:700;font-size:13.5px;">${esc(srvCfg.name)}</span>
+                ${primaryDisk ? `<span class="box-meta">${fmtDiskInline(primaryDisk)}</span>` : ""}
+                ${dangerDisks.map(d => `<span class="box-meta">${fmtDiskInline(d)}</span>`).join("")}
+                ${live && live.error ? `<span class="disk-danger" style="font-size:12px;">${esc(live.error)}</span>` : ""}
+              </div>
+              <div class="psrv-head-r mono">
+                ${gpus.length ? `<span>空 ${idleCount}/${gpus.length}</span>` : ""}
+                ${cpuText ? `<span>${cpuText}</span>` : ""}
+                ${projGpus.length > 0 || pOrphanFails.length > 0 ? `<button class="srv-btn" data-proj-srv-fold="${esc(foldKey)}" title="${collapsed ? "展开" : "收起"}">${collapsed ? "▸" : "▾"}</button>` : ""}
+              </div>
+            </div>
+            ${!collapsed ? `
+              ${projGpus.length > 0 ? `<div class="pgpu-list">${gpuRowsHtml}</div>` : ""}
+              ${pOrphanFails.map(r => renderFailCard(r, false)).join("")}
+            ` : ""}
+          </div>
+        `);
+      }
+
+      const ackKey = `${pid}:__acked__`;
+      const ackOpen = !!state.ackedRunsOpen[ackKey];
+      const ackFooterHtml = allAckedFails.length > 0 ? `
+        <div class="psrv-ack-wrap">
+          <div class="dec-hist" style="margin-top:0;padding-top:8px;">
+            <button class="todo-done-toggle" data-toggle-acked-runs="${esc(ackKey)}">
+              ${ackOpen ? "▾" : "▸"} 已忽略异常 (${allAckedFails.length})
+            </button>
+            ${ackOpen ? `<div>${allAckedFails.map(r => renderFailCard(r, true)).join("")}</div>` : ""}
+          </div>
         </div>
       ` : "";
-      const summaryMeta = [
-        runningRuns.length ? `${runningRuns.length} 跑` : "",
-        activeFailRuns.length ? `${activeFailRuns.length} 异常` : "",
-      ].filter(Boolean).join(" · ");
+
+      const summaryParts = [
+        sig.running ? `${sig.running} 跑` : "",
+        sig.failed ? `${sig.failed} 异常` : "",
+      ].filter(Boolean).join(" · ") || "当前无在跑或异常";
+
+      const calmBodyHtml = `
+        <div class="psrv-calm">
+          <div class="psrv-calm-l">
+            <span>本项目当前无在跑或异常任务</span>
+            ${srvIdleSummaries.length ? `<span class="mono" style="font-size:12px;">· ${esc(srvIdleSummaries.join(" · "))}</span>` : ""}
+          </div>
+        </div>
+      `;
+
       runsBoxHtml = `
         <section class="box">
           <div class="box-head">
-            <div class="box-title">远端运行与异常 <span class="box-meta mono">(${summaryMeta})</span></div>
-            <span class="box-meta">仅列在跑与未处理异常</span>
+            <div class="box-title">远端运行与异常 <span class="box-meta mono">(${summaryParts})</span></div>
+            <button class="link-subtle" data-nav-home title="前往全局总览查看完整机器卡况与空卡">全局全卡 ↗</button>
           </div>
-          <div class="box-body">
-            ${visibleRuns.map(r => renderRunRow(r, false)).join("")}
-            ${ackFooter}
-          </div>
+          ${activeSrvBlocks.length > 0 ? activeSrvBlocks.join("") : calmBodyHtml}
+          ${ackFooterHtml}
         </section>
       `;
     }
@@ -2265,8 +2589,14 @@
     }
     const ackRunsToggle = t.closest("[data-toggle-acked-runs]");
     if (ackRunsToggle) {
-      const pid = ackRunsToggle.getAttribute("data-toggle-acked-runs");
-      state.ackedRunsOpen[pid] = !state.ackedRunsOpen[pid];
+      const k = ackRunsToggle.getAttribute("data-toggle-acked-runs");
+      state.ackedRunsOpen[k] = !state.ackedRunsOpen[k];
+      render(); return;
+    }
+    const projSrvFold = t.closest("[data-proj-srv-fold]");
+    if (projSrvFold) {
+      const k = projSrvFold.getAttribute("data-proj-srv-fold");
+      state.projSrvCollapsed[k] = !state.projSrvCollapsed[k];
       render(); return;
     }
     const stepChk = t.closest("[data-toggle-step]");
