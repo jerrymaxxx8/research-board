@@ -124,9 +124,10 @@ def cmd_timeline_add(args: argparse.Namespace) -> None:
     pdir = _resolve_project_dir(args.project)
     entry: Dict[str, Any] = {
         "ts": args.ts or _now_str(),
-        "by": args.by,
         "text": args.text,
     }
+    if args.by:
+        entry["by"] = args.by
     if args.tags:
         tags = [t.strip() for t in args.tags.split(",") if t.strip()]
         if tags:
@@ -244,12 +245,17 @@ def cmd_record_upsert(args: argparse.Namespace) -> None:
     if not row.get("id") and not row.get("run_id"):
         raise SystemExit("ERROR: record row must include 'id' or 'run_id'")
     row.setdefault("id", row.get("run_id"))
-    if not isinstance(row.get("cells"), dict):
-        raise SystemExit("ERROR: record row must include 'cells' dict matching columns")
+    if not row.get("name") and not isinstance(row.get("cells"), dict):
+        raise SystemExit("ERROR: record row must include 'name' (or legacy 'cells' dict)")
+    if not row.get("date"):
+        row["date"] = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     rpath = os.path.join(pdir, "records.json")
     with _project_lock(pdir):
-        rdoc = _load_json(rpath, {"tab_label": "记录表", "columns": list(row["cells"].keys()), "rows": []})
+        default_doc = {"tab_label": "实验记录", "rows": []}
+        if isinstance(row.get("cells"), dict):
+            default_doc["columns"] = list(row["cells"].keys())
+        rdoc = _load_json(rpath, default_doc)
         if args.tab_label:
             rdoc["tab_label"] = args.tab_label
         if args.baseline_rule is not None:
@@ -260,6 +266,10 @@ def cmd_record_upsert(args: argparse.Namespace) -> None:
             same_run = row.get("run_id") and existing.get("run_id") == row.get("run_id")
             same_id = existing.get("id") == row.get("id")
             if same_run or same_id:
+                if "tag" not in row and "tag" in existing:
+                    row["tag"] = existing["tag"]
+                if "pinned" not in row and existing.get("pinned"):
+                    row["pinned"] = True
                 rows[i] = row
                 replaced = True
                 break
@@ -363,7 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
     s_tl = p_tl.add_subparsers(dest="action", required=True)
     p_tl_add = s_tl.add_parser("add")
     p_tl_add.add_argument("-p", "--project", required=True)
-    p_tl_add.add_argument("--by", required=True)
+    p_tl_add.add_argument("--by", default="")
     p_tl_add.add_argument("--text", required=True)
     p_tl_add.add_argument("--tags", help="comma-separated short tags")
     p_tl_add.add_argument("--ts")

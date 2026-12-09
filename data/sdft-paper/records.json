@@ -1,32 +1,19 @@
 {
   "tab_label": "实验记录",
-  "baseline_rule": "正式口径：dev40 完整 40 篇 · lr=2e-5 · seed=42 · bf16 · git 干净（带 --limit 仅作冒烟，不入主表）",
-  "columns": [
-    "实验名",
-    "关键改动",
-    "DCD 得分",
-    "KL",
-    "显存",
-    "状态"
-  ],
   "rows": [
     {
       "id": "s1-full-v1",
+      "date": "2026-12-06",
+      "name": "SDFT S1 全量正式版",
       "run_id": "20261206_0945_s1_full_v1",
       "pinned": true,
-      "cells": {
-        "实验名": "SDFT S1 全量正式版",
+      "note": "相对基线 68.2% 稳定提升 +6.6%，KL 降 0.35，显存稳定在 9.8G。",
+      "metrics": {
         "关键改动": "文章+答案 · KL=0.2",
         "DCD 得分": "74.8% (+6.6)",
         "KL": "0.42",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "tag": {
-        "level": "green",
-        "text": "主结果"
-      },
-      "note": "相对基线 68.2% 稳定提升 +6.6%，KL 降 0.35，显存稳定在 9.8G。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -43,20 +30,16 @@
     },
     {
       "id": "s1-lr5e5",
+      "date": "2026-12-06",
+      "name": "SDFT S1 高学习率探索",
       "run_id": "20261206_0810_s1_lr5e5",
-      "cells": {
-        "实验名": "SDFT S1 高学习率探索",
+      "note": "学习率偏高导致 KL 偏大、得分低于 2e-5；且跑时工作区有未提交修改。",
+      "metrics": {
         "关键改动": "lr 提至 5e-5",
         "DCD 得分": "71.1% (+2.9)",
         "KL": "0.69",
-        "显存": "10.2G",
-        "状态": "完成"
+        "显存": "10.2G"
       },
-      "tag": {
-        "level": "orange",
-        "text": "lr 偏离 · git 脏"
-      },
-      "note": "学习率偏高导致 KL 偏大、得分低于 2e-5；且跑时工作区有未提交修改。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -73,20 +56,15 @@
     },
     {
       "id": "s1-bs4-oom",
+      "date": "2026-12-07",
+      "name": "SDFT S1 扩大微批",
       "run_id": "20261207_0218_s1_bs32_oom",
-      "cells": {
-        "实验名": "SDFT S1 扩大微批",
-        "关键改动": "micro_bs=4 提速尝试",
-        "DCD 得分": "—",
-        "KL": "0.58",
-        "显存": "23.4G",
-        "状态": "失败"
-      },
-      "tag": {
-        "level": "red",
-        "text": "CUDA OOM"
-      },
       "note": "遇到 8.6k 超长论文样本时在第 42 步爆 3090 显存，需保持 micro_bs=2。",
+      "metrics": {
+        "关键改动": "micro_bs=4 提速尝试",
+        "KL": "0.58",
+        "显存": "23.4G"
+      },
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -102,20 +80,16 @@
     },
     {
       "id": "s1-smoke-6",
+      "date": "2026-12-05",
+      "name": "S1 快速冒烟",
       "run_id": "20261205_2341_smoke6",
-      "cells": {
-        "实验名": "S1 快速冒烟",
+      "note": "仅 6 道题冒烟验证，83.3% 不可作为正式对比成绩。",
+      "metrics": {
         "关键改动": "仅 6 题验证通路",
         "DCD 得分": "83.3%",
         "KL": "0.42",
-        "显存": "11.3G",
-        "状态": "试跑"
+        "显存": "11.3G"
       },
-      "tag": {
-        "level": "red",
-        "text": "带 --limit 6"
-      },
-      "note": "仅 6 道题冒烟验证，83.3% 不可作为正式对比成绩。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (limit=6)",
@@ -132,21 +106,17 @@
     },
     {
       "id": "dcd-base",
+      "date": "2026-12-04",
+      "name": "DCD 基线 (pre_s1)",
       "run_id": "20261204_1800_dcd_base",
       "pinned": true,
-      "cells": {
-        "实验名": "DCD 基线 (pre_s1)",
+      "note": "旧结果已完整备份至 outputs/dcd_dev40.pre_s1.*。",
+      "metrics": {
         "关键改动": "未迁移 SDFT 原始基线",
         "DCD 得分": "68.2%",
         "KL": "0.77",
-        "显存": "10.6G",
-        "状态": "完成"
+        "显存": "10.6G"
       },
-      "tag": {
-        "level": "gray",
-        "text": "基线"
-      },
-      "note": "旧结果已完整备份至 outputs/dcd_dev40.pre_s1.*。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -163,16 +133,16 @@
     },
     {
       "id": "s1-kl015",
+      "date": "2026-12-06",
+      "name": "S1 KL=0.15 扫描",
       "run_id": "20261206_s1_kl015",
-      "cells": {
-        "实验名": "S1 KL=0.15 扫描",
+      "note": "kl=0.15 次优，略低于 0.2。",
+      "metrics": {
         "关键改动": "kl_coef=0.15",
         "DCD 得分": "74.2% (+6.0)",
         "KL": "0.49",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "kl=0.15 次优，略低于 0.2。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -185,16 +155,16 @@
     },
     {
       "id": "s1-kl030",
+      "date": "2026-12-06",
+      "name": "S1 KL=0.30 扫描",
       "run_id": "20261206_s1_kl030",
-      "cells": {
-        "实验名": "S1 KL=0.30 扫描",
+      "note": "强 KL 压低漂移，但限制了提点空间。",
+      "metrics": {
         "关键改动": "kl_coef=0.30",
         "DCD 得分": "73.6% (+5.4)",
         "KL": "0.33",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "强 KL 压低漂移，但限制了提点空间。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -207,16 +177,16 @@
     },
     {
       "id": "s1-kl050",
+      "date": "2026-12-06",
+      "name": "S1 KL=0.50 扫描",
       "run_id": "20261206_s1_kl050",
-      "cells": {
-        "实验名": "S1 KL=0.50 扫描",
+      "note": "KL 过强，行为逼近原基线模型。",
+      "metrics": {
         "关键改动": "kl_coef=0.50",
         "DCD 得分": "71.9% (+3.7)",
         "KL": "0.24",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "KL 过强，行为逼近原基线模型。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -229,16 +199,16 @@
     },
     {
       "id": "s1-seed7",
+      "date": "2026-12-06",
+      "name": "S1 复现性检查 (seed=7)",
       "run_id": "20261206_s1_seed7",
-      "cells": {
-        "实验名": "S1 复现性检查 (seed=7)",
+      "note": "跨种子方差仅 0.3%，结论稳健。",
+      "metrics": {
         "关键改动": "更换随机种子 seed=7",
         "DCD 得分": "74.5% (+6.3)",
         "KL": "0.43",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "跨种子方差仅 0.3%，结论稳健。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -247,24 +217,20 @@
         "dtype": "bf16"
       },
       "command": "bash run_s1.sh --split dev40 --exp s1-seed7",
-      "server": "gpu-a800",
-      "tag": {
-        "level": "green",
-        "text": "稳定复现"
-      }
+      "server": "gpu-a800"
     },
     {
       "id": "s1-seed123",
+      "date": "2026-12-06",
+      "name": "S1 复现性检查 (seed=123)",
       "run_id": "20261206_s1_seed123",
-      "cells": {
-        "实验名": "S1 复现性检查 (seed=123)",
+      "note": "三组种子均值 74.6% ± 0.15%。",
+      "metrics": {
         "关键改动": "更换随机种子 seed=123",
         "DCD 得分": "74.6% (+6.4)",
         "KL": "0.41",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "三组种子均值 74.6% ± 0.15%。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -273,24 +239,20 @@
         "dtype": "bf16"
       },
       "command": "bash run_s1.sh --split dev40 --exp s1-seed123",
-      "server": "gpu-a800",
-      "tag": {
-        "level": "green",
-        "text": "稳定复现"
-      }
+      "server": "gpu-a800"
     },
     {
       "id": "s1-lr1e5",
+      "date": "2026-12-06",
+      "name": "S1 保守学习率 (lr=1e-5)",
       "run_id": "20261206_s1_lr1e5",
-      "cells": {
-        "实验名": "S1 保守学习率 (lr=1e-5)",
+      "note": "收敛偏慢，1 epoch 尚未欠拟合完。",
+      "metrics": {
         "关键改动": "lr 降至 1e-5",
         "DCD 得分": "72.8% (+4.6)",
         "KL": "0.36",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "收敛偏慢，1 epoch 尚未欠拟合完。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -303,16 +265,16 @@
     },
     {
       "id": "s1-lr3e5",
+      "date": "2026-12-06",
+      "name": "S1 中学习率 (lr=3e-5)",
       "run_id": "20261206_s1_lr3e5",
-      "cells": {
-        "实验名": "S1 中学习率 (lr=3e-5)",
+      "note": "得分接近 2e-5，但 KL 升高 0.09。",
+      "metrics": {
         "关键改动": "lr 提至 3e-5",
         "DCD 得分": "73.9% (+5.7)",
         "KL": "0.51",
-        "显存": "9.9G",
-        "状态": "完成"
+        "显存": "9.9G"
       },
-      "note": "得分接近 2e-5，但 KL 升高 0.09。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -325,16 +287,16 @@
     },
     {
       "id": "s1-ep2",
+      "date": "2026-12-06",
+      "name": "S1 两轮训练 (2 epochs)",
       "run_id": "20261206_s1_ep2",
-      "cells": {
-        "实验名": "S1 两轮训练 (2 epochs)",
+      "note": "第 2 轮 KL 明显抬头，1 epoch 更佳。",
+      "metrics": {
         "关键改动": "epochs=2 过拟合测试",
         "DCD 得分": "73.2% (+5.0)",
         "KL": "0.64",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "第 2 轮 KL 明显抬头，1 epoch 更佳。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -343,24 +305,20 @@
         "dtype": "bf16"
       },
       "command": "bash run_s1.sh --split dev40 --exp s1-ep2",
-      "server": "gpu-a800",
-      "tag": {
-        "level": "orange",
-        "text": "轻微过拟合"
-      }
+      "server": "gpu-a800"
     },
     {
       "id": "s1-max512",
+      "date": "2026-12-06",
+      "name": "S1 评测放宽 512 token",
       "run_id": "20261206_s1_max512",
-      "cells": {
-        "实验名": "S1 评测放宽 512 token",
+      "note": "消除 2.1% 截断，但需重跑基线才公平。",
+      "metrics": {
         "关键改动": "max_new_tokens=512",
         "DCD 得分": "75.3% (+7.1)",
         "KL": "0.42",
-        "显存": "10.1G",
-        "状态": "完成"
+        "显存": "10.1G"
       },
-      "note": "消除 2.1% 截断，但需重跑基线才公平。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -369,24 +327,20 @@
         "dtype": "bf16"
       },
       "command": "bash run_s1.sh --split dev40 --exp s1-max512",
-      "server": "gpu-a800",
-      "tag": {
-        "level": "orange",
-        "text": "非基线口径"
-      }
+      "server": "gpu-a800"
     },
     {
       "id": "s1-no-ans",
+      "date": "2026-12-06",
+      "name": "S1 输入消融（仅文章）",
       "run_id": "20261206_s1_no_ans",
-      "cells": {
-        "实验名": "S1 输入消融（仅文章）",
+      "note": "说明答案引导贡献约 +3.4%。",
+      "metrics": {
         "关键改动": "移除参考答案引导",
         "DCD 得分": "71.4% (+3.2)",
         "KL": "0.45",
-        "显存": "9.6G",
-        "状态": "完成"
+        "显存": "9.6G"
       },
-      "note": "说明答案引导贡献约 +3.4%。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -399,16 +353,16 @@
     },
     {
       "id": "s1-reverse-kl",
+      "date": "2026-12-06",
+      "name": "S1 反向 KL 对比",
       "run_id": "20261206_s1_reverse_kl",
-      "cells": {
-        "实验名": "S1 反向 KL 对比",
+      "note": "反向 KL 容易塌缩，主表保留前向 KL。",
+      "metrics": {
         "关键改动": "forward KL → reverse KL",
         "DCD 得分": "72.6% (+4.4)",
         "KL": "0.55",
-        "显存": "9.9G",
-        "状态": "完成"
+        "显存": "9.9G"
       },
-      "note": "反向 KL 容易塌缩，主表保留前向 KL。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -421,16 +375,16 @@
     },
     {
       "id": "s1-temp08",
+      "date": "2026-12-06",
+      "name": "S1 教师温度 T=0.8",
       "run_id": "20261206_s1_temp08",
-      "cells": {
-        "实验名": "S1 教师温度 T=0.8",
+      "note": "略逊于默认 T=1.0。",
+      "metrics": {
         "关键改动": "teacher_temp=0.8",
         "DCD 得分": "73.5% (+5.3)",
         "KL": "0.44",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "略逊于默认 T=1.0。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -443,16 +397,16 @@
     },
     {
       "id": "s1-temp12",
+      "date": "2026-12-06",
+      "name": "S1 教师温度 T=1.2",
       "run_id": "20261206_s1_temp12",
-      "cells": {
-        "实验名": "S1 教师温度 T=1.2",
+      "note": "分布更平滑，与 T=1.0 接近。",
+      "metrics": {
         "关键改动": "teacher_temp=1.2",
         "DCD 得分": "74.1% (+5.9)",
         "KL": "0.40",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "分布更平滑，与 T=1.0 接近。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -465,16 +419,16 @@
     },
     {
       "id": "s1-warmup0",
+      "date": "2026-12-06",
+      "name": "S1 无 Warmup 对比",
       "run_id": "20261206_s1_warmup0",
-      "cells": {
-        "实验名": "S1 无 Warmup 对比",
+      "note": "前 10 步梯度波动较大，保留 0.05 warmup。",
+      "metrics": {
         "关键改动": "warmup_ratio=0.0",
         "DCD 得分": "72.4% (+4.2)",
         "KL": "0.58",
-        "显存": "9.8G",
-        "状态": "完成"
+        "显存": "9.8G"
       },
-      "note": "前 10 步梯度波动较大，保留 0.05 warmup。",
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -487,16 +441,15 @@
     },
     {
       "id": "s1-fp16-nan",
+      "date": "2026-12-06",
+      "name": "S1 FP16 精度测试",
       "run_id": "20261206_s1_fp16_nan",
-      "cells": {
-        "实验名": "S1 FP16 精度测试",
-        "关键改动": "bf16 → fp16",
-        "DCD 得分": "—",
-        "KL": "NaN",
-        "显存": "9.5G",
-        "状态": "失败"
-      },
       "note": "长序列下 fp16 在第 8 步出现 NaN，锁死 bf16。",
+      "metrics": {
+        "关键改动": "bf16 → fp16",
+        "KL": "NaN",
+        "显存": "9.5G"
+      },
       "params": {
         "base_model": "Qwen2.5-7B-Instruct",
         "dataset": "dev40 (40 篇)",
@@ -505,11 +458,7 @@
         "dtype": "bf16"
       },
       "command": "bash run_s1.sh --split dev40 --exp s1-fp16-nan",
-      "server": "gpu-a800",
-      "tag": {
-        "level": "red",
-        "text": "梯度溢出"
-      }
+      "server": "gpu-a800"
     }
   ]
 }

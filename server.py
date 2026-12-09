@@ -15,6 +15,7 @@ import glob
 import hashlib
 import json
 import os
+import threading
 import urllib.parse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from remote_probe import RemoteProbeManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_VERSION = "0.4.42"
 MAX_POST_BYTES = 2 * 1024 * 1024
 
 
@@ -65,10 +67,19 @@ def _read_jsonl_safe(path: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
 
 def _atomic_write_json(path: str, obj: Any) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "{}.tmp.{}".format(path, os.getpid())
+    tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
+    os.replace(tmp, path)
+
+
+def _atomic_write_jsonl(path: str, items: List[Dict[str, Any]]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as fh:
+        for obj in items:
+            fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
 
 
@@ -107,6 +118,9 @@ class BoardContext:
     def projects_cfg_path(self) -> str:
         return os.path.join(self.base_dir, "config", "projects.json")
 
+    def servers_cfg_path(self) -> str:
+        return os.path.join(self.base_dir, "config", "servers.json")
+
     def load_configs(self) -> Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
         errors: Dict[str, str] = {}
         settings, e1 = _read_json_safe(os.path.join(self.base_dir, "config", "settings.json"), {})
@@ -144,6 +158,7 @@ class BoardContext:
 
     def compute_local_etag(self) -> str:
         parts: List[str] = [
+            "v:" + APP_VERSION,
             self._stat_sig(os.path.join(self.base_dir, "config", "settings.json")),
             self._stat_sig(os.path.join(self.base_dir, "config", "servers.json")),
             self._stat_sig(self.projects_cfg_path()),
@@ -187,8 +202,22 @@ class BoardContext:
                 file_errors["timeline.jsonl"] = err
 
             arch_dir = os.path.join(pdir, "archive")
-            has_timeline_archive = bool(glob.glob(os.path.join(arch_dir, "timeline-*.jsonl")))
-            has_decision_archive = os.path.isfile(os.path.join(arch_dir, "decisions-archived.json"))
+            tl_arch_files = glob.glob(os.path.join(arch_dir, "timeline-*.jsonl"))
+            arch_tl_count = 0
+            for afp in tl_arch_files:
+                try:
+                    with open(afp, "r", encoding="utf-8") as afh:
+                        arch_tl_count += sum(1 for ln in afh if ln.strip())
+                except OSError:
+                    pass
+            dec_arch_path = os.path.join(arch_dir, "decisions-archived.json")
+            arch_dec_count = 0
+            if os.path.isfile(dec_arch_path):
+                adoc, _ = _read_json_safe(dec_arch_path, {"decisions": []})
+                if isinstance(adoc, dict) and isinstance(adoc.get("decisions"), list):
+                    arch_dec_count = len(adoc["decisions"])
+            has_timeline_archive = arch_tl_count > 0
+            has_decision_archive = arch_dec_count > 0
 
             data_by_project[pid] = {
                 "project_dir": pdir,
@@ -203,7 +232,9 @@ class BoardContext:
                 "records": rdoc if isinstance(rdoc, dict) else None,
                 "timeline": tl_items,
                 "has_timeline_archive": has_timeline_archive,
+                "archived_timeline_count": arch_tl_count,
                 "has_decision_archive": has_decision_archive,
+                "archived_decision_count": arch_dec_count,
                 "file_errors": file_errors,
             }
 
@@ -215,7 +246,7 @@ class BoardContext:
         return {
             "settings": {
                 "port": settings.get("port", 9999),
-                "remote_cooldown_sec": settings.get("remote_cooldown_sec", 15),
+                "remote_cooldown_sec": settings.get("remote_cooldown_sec", 30),
                 "board_root": self.base_dir,
                 "guide_path": os.path.join(self.base_dir, "AGENT_GUIDE.md"),
             },
@@ -329,6 +360,61 @@ class BoardContext:
 
         return 400, {"ok": False, "error": "未处理操作"}
 
+    def update_server_disks(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically update monitored disk paths for a server in config/servers.json."""
+        sid = str(body.get("server_id", "")).strip()
+        raw_paths = body.get("paths")
+        if not sid or not isinstance(raw_paths, list):
+            return 400, {"ok": False, "error": "无效的磁盘路径参数"}
+
+        cleaned_paths: List[str] = []
+        seen = set()
+        for item in raw_paths:
+            p = str(item or "").strip()
+            if not p:
+                continue
+            if len(p) > 240 or any(ch in p for ch in ("\n", "\r", "\x00")):
+                return 400, {"ok": False, "error": "路径包含非法字符或过长"}
+            if not (p.startswith("/") or p == "~" or p.startswith("~/")):
+                return 400, {"ok": False, "error": "路径需以 / 或 ~ 开头（如 /data、/home、~/work）"}
+            if len(p) > 1 and p.endswith("/"):
+                p = p.rstrip("/") or "/"
+            if p not in seen:
+                seen.add(p)
+                cleaned_paths.append(p)
+            if len(cleaned_paths) > 8:
+                return 400, {"ok": False, "error": "单台服务器最多配置 8 个监控路径"}
+
+        cfg_path = self.servers_cfg_path()
+        lock_path = os.path.join(os.path.dirname(cfg_path), ".servers.lock")
+        with _file_lock(lock_path):
+            doc, err = _read_json_safe(cfg_path, {"servers": []})
+            if err or not isinstance(doc, dict):
+                return 500, {"ok": False, "error": err or "servers.json 格式异常"}
+            servers: List[Dict[str, Any]] = doc.get("servers", [])
+            srv = next((s for s in servers if s.get("id") == sid), None)
+            if not srv:
+                return 404, {"ok": False, "error": "未找到服务器: {}".format(sid)}
+
+            old_map = {
+                str(d.get("mount", "")).strip(): d
+                for d in srv.get("disks", [])
+                if isinstance(d, dict) and d.get("mount")
+            }
+            new_disks: List[Dict[str, Any]] = []
+            for idx, m in enumerate(cleaned_paths):
+                prev = old_map.get(m, {})
+                entry: Dict[str, Any] = {"mount": m}
+                if idx == 0:
+                    entry["primary"] = True
+                entry["warn_gb"] = prev.get("warn_gb", 100)
+                entry["danger_gb"] = prev.get("danger_gb", 50)
+                new_disks.append(entry)
+
+            srv["disks"] = new_disks
+            _atomic_write_json(cfg_path, doc)
+            return 200, {"ok": True, "server_id": sid, "disks": new_disks, "servers": servers}
+
     def toggle_roadmap_step(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """Atomically toggle a roadmap step status in data/<pid>/project.json."""
         pid = str(body.get("project_id", "")).strip()
@@ -367,6 +453,88 @@ class BoardContext:
             _atomic_write_json(pjson, pdoc)
             return 200, {"ok": True, "status": steps[stidx]["status"], "updated_at": pdoc["updated_at"]}
 
+    def update_decision_status(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically resolve or reopen a decision in data/<pid>/project.json (or archive)."""
+        pid = str(body.get("project_id", "")).strip()
+        did = str(body.get("decision_id", "")).strip()
+        action = str(body.get("action", "")).strip()
+        if not pid or not did or action not in ("resolve", "reopen"):
+            return 400, {"ok": False, "error": "无效的决策操作参数"}
+
+        settings, _, projects, _ = self.load_configs()
+        proj = next((p for p in projects if p.get("id") == pid), None)
+        if not proj:
+            return 404, {"ok": False, "error": "未找到项目: {}".format(pid)}
+
+        pdir = self.resolve_project_dir(settings, proj)
+        pjson = os.path.join(pdir, "project.json")
+        if not os.path.isfile(pjson):
+            return 404, {"ok": False, "error": "project.json 不存在"}
+
+        now_hm = datetime.now().strftime("%Y-%m-%d %H:%M")
+        with _file_lock(os.path.join(pdir, ".board.lock")):
+            pdoc, err = _read_json_safe(pjson, {})
+            if err or not isinstance(pdoc, dict):
+                return 500, {"ok": False, "error": err or "project.json 格式异常"}
+            decs = pdoc.get("decisions")
+            if not isinstance(decs, list):
+                decs = []
+                pdoc["decisions"] = decs
+
+            target = next((d for d in decs if isinstance(d, dict) and str(d.get("id", "")) == did), None)
+
+            if action == "resolve":
+                if not target:
+                    return 404, {"ok": False, "error": "未找到决策: {}".format(did)}
+                chosen = str(body.get("chosen") or "").strip()
+                note = str(body.get("resolution_note") or "").strip()[:300]
+                target["status"] = "resolved"
+                target["resolved_at"] = now_hm
+                if chosen:
+                    target["chosen"] = chosen
+                else:
+                    target.pop("chosen", None)
+                if not note:
+                    if chosen:
+                        opt = next(
+                            (o for o in target.get("options", []) if isinstance(o, dict) and str(o.get("key", "")) == chosen),
+                            None,
+                        )
+                        note = "选方案 {}（{}）".format(chosen, opt.get("label", "")) if opt else "选方案 {}".format(chosen)
+                    else:
+                        note = "已知晓"
+                target["resolution_note"] = note
+                pdoc["updated_at"] = now_hm
+                _atomic_write_json(pjson, pdoc)
+                return 200, {"ok": True, "decision": target, "updated_at": now_hm}
+
+            # action == "reopen"
+            from_archive = False
+            if not target:
+                arch_path = os.path.join(pdir, "archive", "decisions-archived.json")
+                if os.path.isfile(arch_path):
+                    adoc, aerr = _read_json_safe(arch_path, {"decisions": []})
+                    if not aerr and isinstance(adoc, dict) and isinstance(adoc.get("decisions"), list):
+                        alist = adoc["decisions"]
+                        aidx = next(
+                            (i for i, d in enumerate(alist) if isinstance(d, dict) and str(d.get("id", "")) == did),
+                            -1,
+                        )
+                        if aidx >= 0:
+                            target = alist.pop(aidx)
+                            _atomic_write_json(arch_path, adoc)
+                            decs.append(target)
+                            from_archive = True
+            if not target:
+                return 404, {"ok": False, "error": "未找到决策: {}".format(did)}
+            target["status"] = "open"
+            target.pop("resolved_at", None)
+            target.pop("chosen", None)
+            target.pop("resolution_note", None)
+            pdoc["updated_at"] = now_hm
+            _atomic_write_json(pjson, pdoc)
+            return 200, {"ok": True, "decision": target, "updated_at": now_hm, "from_archive": from_archive}
+
     def toggle_record_pin(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """Atomically toggle pinned flag on a row in data/<pid>/records.json."""
         pid = str(body.get("project_id", "")).strip()
@@ -400,6 +568,98 @@ class BoardContext:
             _atomic_write_json(rjson, rdoc)
             return 200, {"ok": True, "row_id": row_id, "pinned": pinned}
 
+    def update_record_fields(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically update user-editable tag and/or note on a row in data/<pid>/records.json."""
+        pid = str(body.get("project_id", "")).strip()
+        row_id = str(body.get("row_id", "")).strip()
+        if not pid or not row_id:
+            return 400, {"ok": False, "error": "缺少 project_id 或 row_id"}
+
+        settings, _, projects, _ = self.load_configs()
+        proj = next((p for p in projects if p.get("id") == pid), None)
+        if not proj:
+            return 404, {"ok": False, "error": "未找到项目: {}".format(pid)}
+
+        pdir = self.resolve_project_dir(settings, proj)
+        rjson = os.path.join(pdir, "records.json")
+        if not os.path.isfile(rjson):
+            return 404, {"ok": False, "error": "records.json 不存在"}
+
+        allowed_levels = ("gray", "green", "blue", "orange", "red")
+        with _file_lock(os.path.join(pdir, ".board.lock")):
+            rdoc, err = _read_json_safe(rjson, {})
+            if err or not isinstance(rdoc, dict):
+                return 500, {"ok": False, "error": err or "records.json 格式异常"}
+            rows = rdoc.get("rows", [])
+            target = next((r for r in rows if isinstance(r, dict) and r.get("id") == row_id), None)
+            if not target:
+                return 404, {"ok": False, "error": "未找到记录: {}".format(row_id)}
+
+            if "tag" in body:
+                raw_tag = body.get("tag")
+                if isinstance(raw_tag, dict) and str(raw_tag.get("text") or "").strip():
+                    txt = str(raw_tag.get("text") or "").strip()[:32]
+                    lvl = str(raw_tag.get("level") or "gray").strip().lower()
+                    if lvl not in allowed_levels:
+                        lvl = "gray"
+                    target["tag"] = {"text": txt, "level": lvl}
+                else:
+                    target.pop("tag", None)
+
+            if "note" in body:
+                note_txt = str(body.get("note") or "").strip()[:300]
+                if note_txt:
+                    target["note"] = note_txt
+                else:
+                    target.pop("note", None)
+
+            _atomic_write_json(rjson, rdoc)
+            return 200, {
+                "ok": True,
+                "row_id": row_id,
+                "tag": target.get("tag"),
+                "note": target.get("note", ""),
+            }
+
+    def toggle_timeline_pin(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically toggle in-place highlight (pinned) on a timeline entry (hot or archived)."""
+        pid = str(body.get("project_id", "")).strip()
+        ts = str(body.get("ts") or "")
+        text = str(body.get("text") or "")
+        pinned = bool(body.get("pinned", False))
+        if not pid or (not ts and not text):
+            return 400, {"ok": False, "error": "缺少 project_id 或时间线标识"}
+
+        settings, _, projects, _ = self.load_configs()
+        proj = next((p for p in projects if p.get("id") == pid), None)
+        if not proj:
+            return 404, {"ok": False, "error": "未找到项目: {}".format(pid)}
+
+        pdir = self.resolve_project_dir(settings, proj)
+        candidates = [os.path.join(pdir, "timeline.jsonl")]
+        arch_dir = os.path.join(pdir, "archive")
+        if os.path.isdir(arch_dir):
+            candidates.extend(sorted(glob.glob(os.path.join(arch_dir, "timeline-*.jsonl")), reverse=True))
+
+        with _file_lock(os.path.join(pdir, ".board.lock")):
+            for fp in candidates:
+                if not os.path.isfile(fp):
+                    continue
+                items, err = _read_jsonl_safe(fp)
+                if err and not items:
+                    continue
+                # Search from newest to oldest so matching entry updates predictably
+                for idx in range(len(items) - 1, -1, -1):
+                    it = items[idx]
+                    if str(it.get("ts") or "") == ts and str(it.get("text") or "") == text:
+                        if pinned:
+                            it["pinned"] = True
+                        else:
+                            it.pop("pinned", None)
+                        _atomic_write_jsonl(fp, items)
+                        return 200, {"ok": True, "pinned": pinned}
+        return 404, {"ok": False, "error": "未找到对应时间线记录"}
+
     def load_archive(self, project_id: str, arch_type: str) -> Dict[str, Any]:
         settings, _, projects, _ = self.load_configs()
         proj = next((p for p in projects if p.get("id") == project_id), None)
@@ -407,7 +667,7 @@ class BoardContext:
             return {"ok": False, "error": "未知项目: {}".format(project_id), "items": []}
         arch_dir = os.path.join(self.resolve_project_dir(settings, proj), "archive")
         if arch_type == "timeline":
-            files = sorted(glob.glob(os.path.join(arch_dir, "timeline-*.jsonl")), reverse=True)
+            files = sorted(glob.glob(os.path.join(arch_dir, "timeline-*.jsonl")))
             all_items: List[Dict[str, Any]] = []
             for fp in files:
                 items, _ = _read_jsonl_safe(fp)
@@ -513,9 +773,46 @@ def make_handler(ctx: BoardContext):
                 self.wfile.write(raw)
                 return
 
+            if path == "/manifest.json":
+                mf_path = os.path.join(ctx.base_dir, "manifest.json")
+                if not os.path.isfile(mf_path):
+                    self._send_json({"error": "manifest.json not found"}, status=404)
+                    return
+                with open(mf_path, "rb") as fh:
+                    raw = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            asset_map = {
+                "/favicon.ico": ("assets", "favicon.png", "image/png"),
+                "/assets/favicon.png": ("assets", "favicon.png", "image/png"),
+                "/assets/icon-192.png": ("assets", "icon-192.png", "image/png"),
+                "/assets/icon-512.png": ("assets", "icon-512.png", "image/png"),
+            }
+            if path in asset_map:
+                sub, fname, ctype = asset_map[path]
+                fp = os.path.join(ctx.base_dir, sub, fname)
+                if not os.path.isfile(fp):
+                    self._send_empty(404)
+                    return
+                with open(fp, "rb") as fh:
+                    raw = fh.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
             if path == "/api/health":
                 self._send_json(
-                    {"ok": True, "version": "0.2.0", "pid": os.getpid(), "port": ctx.settings.get("port", 9999)}
+                    {"ok": True, "version": APP_VERSION, "pid": os.getpid(), "port": ctx.settings.get("port", 9999)}
                 )
                 return
 
@@ -534,10 +831,13 @@ def make_handler(ctx: BoardContext):
             if path == "/api/remote":
                 scope = (qs.get("scope") or ["global"])[0]
                 project_id = (qs.get("project_id") or [""])[0]
+                server_id = (qs.get("server_id") or [""])[0].strip()
                 force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
                 _, servers, projects, _ = ctx.load_configs()
 
-                if scope == "project" and project_id:
+                if server_id:
+                    target_servers = [s for s in servers if s.get("id") == server_id]
+                elif scope == "project" and project_id:
                     proj = next((p for p in projects if p.get("id") == project_id), None)
                     wanted_ids = set(proj.get("servers", [])) if proj else set()
                     target_servers = [s for s in servers if s.get("id") in wanted_ids]
@@ -641,8 +941,28 @@ def make_handler(ctx: BoardContext):
                 self._send_json(res, status=status)
                 return
 
+            if path == "/api/projects/decision":
+                status, res = ctx.update_decision_status(body)
+                self._send_json(res, status=status)
+                return
+
             if path == "/api/records/pin":
                 status, res = ctx.toggle_record_pin(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/records/update":
+                status, res = ctx.update_record_fields(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/timeline/mark":
+                status, res = ctx.toggle_timeline_pin(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/servers/disks":
+                status, res = ctx.update_server_disks(body)
                 self._send_json(res, status=status)
                 return
 

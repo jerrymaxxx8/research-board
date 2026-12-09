@@ -1,63 +1,53 @@
 {
   "items": [
     {
-      "id": "td-1796651829677",
-      "title": "你好",
-      "due": "2026-12-11",
-      "important": false,
-      "done": false,
-      "note": "",
-      "created_at": "2026-12-07 13:57:09",
-      "done_at": null
-    },
-    {
       "id": "td-1",
       "title": "清理 Lab-A /home 旧缓存（目前已剩 0.0G）",
-      "due": null,
+      "due": "2026-12-06",
       "important": true,
-      "done": true,
+      "done": false,
       "note": "检查 ~/.cache/huggingface 和旧 pip wheel，迁移软链到 /data。",
       "created_at": "2026-12-05 20:00:00",
-      "done_at": "2026-12-07 13:55:34"
+      "done_at": null
     },
     {
       "id": "td-2",
       "title": "拍板 SDFT Table 2 下一组消融顺序（KL vs 输入格式）",
-      "due": "2026-12-07",
+      "due": "2026-12-08",
       "important": true,
-      "done": true,
-      "note": "Lab-B A800 今晚有 2 张空卡，定完可直接挂跑。",
-      "created_at": "2026-12-07 10:15:00",
-      "done_at": "2026-12-07 13:55:36"
-    },
-    {
-      "id": "td-3",
-      "title": "验收 Research Board V2 网页版并准备接真实 SSH 别名",
-      "due": "2026-12-07",
-      "important": false,
       "done": false,
-      "note": "",
-      "created_at": "2026-12-07 19:00:00",
+      "note": "Lab-B A800 有空卡，拍板完可直接挂跑下一组。",
+      "created_at": "2026-12-07 10:15:00",
       "done_at": null
     },
     {
-      "id": "td-4",
-      "title": "把 CS336 FSDP2 评测曲线补到实验笔记",
+      "id": "td-3",
+      "title": "完成 Research Board 全功能验收并准备接真实服务器",
       "due": "2026-12-08",
       "important": false,
       "done": false,
       "note": "",
-      "created_at": "2026-12-07 11:20:00",
+      "created_at": "2026-12-08 09:00:00",
       "done_at": null
     },
     {
-      "id": "td-5",
+      "id": "td-4",
       "title": "组会前整理长上下文综述第 2 节对比表",
       "due": "2026-12-10",
       "important": false,
       "done": false,
       "note": "重点挑 6 篇 2025–2026 长推理代表作。",
       "created_at": "2026-12-07 14:00:00",
+      "done_at": null
+    },
+    {
+      "id": "td-5",
+      "title": "把 CS336 FSDP2 评测曲线补到实验笔记",
+      "due": "2026-12-12",
+      "important": false,
+      "done": false,
+      "note": "",
+      "created_at": "2026-12-07 18:30:00",
       "done_at": null
     },
     {
@@ -89,7 +79,17 @@
       "note": "",
       "created_at": "2026-12-05 15:00:00",
       "done_at": "2026-12-05 22:00:00"
+    },
+    {
+      "id": "td-9",
+      "title": "完成 DCD 基线 68.2% 全量复测",
+      "due": "2026-12-04",
+      "important": false,
+      "done": true,
+      "note": "",
+      "created_at": "2026-12-04 11:00:00",
+      "done_at": "2026-12-04 18:10:00"
     }
   ],
-  "updated_at": "2026-12-07 21:57:35"
+  "updated_at": "2026-12-08 17:58:00"
 }

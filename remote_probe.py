@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remote GPU / CPU / Disk / tmux / runs.jsonl probe (V2).
+"""Remote GPU / Disk / tmux / runs.jsonl probe (V2).
 
 - 100% Python 3.8+ standard library, zero background threads or polling.
 - Single compound SSH round-trip per server (BatchMode=yes, strict timeouts).
@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import json
 import os
 import shlex
@@ -81,7 +82,7 @@ class RemoteProbeManager:
                 return
             self._last_flush_sig[server_id] = sig
 
-        tmp = "{}.tmp.{}".format(path, os.getpid())
+        tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(payload, fh, ensure_ascii=False, indent=2)
@@ -130,7 +131,7 @@ class RemoteProbeManager:
         force: bool,
     ) -> Dict[str, Any]:
         sid = server["id"]
-        cooldown = float(self.settings.get("remote_cooldown_sec", 15))
+        cooldown = float(self.settings.get("remote_cooldown_sec", 30))
         now = time.time()
 
         with self._lock:
@@ -142,11 +143,19 @@ class RemoteProbeManager:
             return out
 
         if server.get("mock"):
-            data = self._build_mock_server_data(server)
+            if server.get("mock_offline"):
+                data = self._build_offline_result(
+                    sid,
+                    server.get("name", sid),
+                    str(server.get("mock_offline_reason") or "SSH 连接超时（>4s）— 请检查 VPN 或网络"),
+                )
+            else:
+                data = self._build_mock_server_data(server)
             with self._lock:
                 self._mem_cache[sid] = data
                 self._last_probe_ts[sid] = now
-            self._maybe_flush_cache(sid, data)
+            if data.get("online"):
+                self._maybe_flush_cache(sid, data)
             return data
 
         data = self._probe_real_ssh(server, projects)
@@ -160,12 +169,19 @@ class RemoteProbeManager:
     def _build_offline_result(
         self, server_id: str, name: str, error_msg: str
     ) -> Dict[str, Any]:
-        disk_cached = self._load_disk_cache(server_id)
-        if disk_cached:
-            res = dict(disk_cached)
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._lock:
+            mem_cached = self._mem_cache.get(server_id)
+        if mem_cached and (mem_cached.get("online") or mem_cached.get("cached")):
+            cached_snap = mem_cached
+        else:
+            cached_snap = self._load_disk_cache(server_id)
+        if cached_snap:
+            res = dict(cached_snap)
             res["online"] = False
             res["cached"] = True
             res["error"] = error_msg
+            res["attempted_at"] = now_str
             return res
         return {
             "id": server_id,
@@ -173,8 +189,8 @@ class RemoteProbeManager:
             "online": False,
             "cached": False,
             "mock": False,
-            "cpu_pct": None,
-            "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "fetched_at": None,
+            "attempted_at": now_str,
             "error": error_msg,
             "gpus": [],
             "disks": [],
@@ -185,25 +201,69 @@ class RemoteProbeManager:
     # ------------------------------------------------------------------
     # Real SSH single compound read-only probe
     # ------------------------------------------------------------------
+    @staticmethod
+    def _build_ssh_base_cmd(
+        server: Dict[str, Any], connect_timeout: int
+    ) -> tuple:
+        """Build non-interactive SSH command prefix from ssh_host alias or structured ssh dict."""
+        ssh_host = str(server.get("ssh_host") or "").strip()
+        ssh_cfg = server.get("ssh") if isinstance(server.get("ssh"), dict) else {}
+        base = [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout={}".format(connect_timeout),
+        ]
+        if ssh_host:
+            return base + [ssh_host], ssh_host
+        host = str(ssh_cfg.get("host") or "").strip()
+        if not host:
+            return None, ""
+        user = str(ssh_cfg.get("user") or "").strip()
+        port = ssh_cfg.get("port")
+        key_path = str(ssh_cfg.get("key_path") or "").strip()
+        proxy_jump = str(ssh_cfg.get("proxy_jump") or "").strip()
+        if proxy_jump:
+            base += ["-J", proxy_jump]
+        if key_path:
+            base += ["-i", os.path.expanduser(key_path)]
+        if port is not None and str(port).strip().isdigit():
+            base += ["-p", str(int(str(port).strip()))]
+        target = "{}@{}".format(user, host) if user else host
+        return base + [target], target
+
+    @staticmethod
+    def _build_tmux_attach_cmd(server: Dict[str, Any], session_name: str) -> str:
+        return "tmux a -t {}".format(shlex.quote(session_name))
+
     def _probe_real_ssh(
         self, server: Dict[str, Any], projects: List[Dict[str, Any]]
     ) -> Dict[str, Any]:
         sid = server["id"]
         name = server.get("name", sid)
-        ssh_host = server.get("ssh_host", "")
-        if not ssh_host:
-            return self._build_offline_result(sid, name, "未配置 ssh_host 别名")
-
         connect_timeout = int(self.settings.get("ssh_connect_timeout_sec", 4))
         total_timeout = int(self.settings.get("ssh_total_timeout_sec", 8))
+        ssh_base, ssh_target = self._build_ssh_base_cmd(server, connect_timeout)
+        if not ssh_base:
+            return self._build_offline_result(sid, name, "未配置 ssh_host 别名或 ssh.host")
 
         mounts = [d.get("mount", "/") for d in server.get("disks", []) if d.get("mount")]
-        mount_cmd_parts = [
-            'printf "MOUNT:%s|" {0}; df -Pk {0} 2>/dev/null | tail -n 1 || echo "NA"'.format(
-                shlex.quote(m)
+        mount_cmd_parts = []
+        for m in mounts:
+            qraw = shlex.quote(m)
+            if m == "~":
+                qtarget = '"$HOME"'
+            elif m.startswith("~/"):
+                qtarget = '"$HOME"/' + shlex.quote(m[2:])
+            else:
+                qtarget = shlex.quote(m)
+            mount_cmd_parts.append(
+                'printf "MOUNT:%s|" {0}; _rb_df=$(df -Pk {1} 2>/dev/null | tail -n 1); '
+                'if [ -n "$_rb_df" ]; then printf "%s\\n" "$_rb_df"; else echo "NA"; fi'.format(
+                    qraw, qtarget
+                )
             )
-            for m in mounts
-        ]
         disk_cmd = "; ".join(mount_cmd_parts) if mount_cmd_parts else "true"
 
         default_rdir = server.get("remote_board_dir") or "~/.research_board"
@@ -221,26 +281,16 @@ class RemoteProbeManager:
             )
         runs_section_cmd = "; ".join(run_cmds) if run_cmds else "true"
 
-        cpu_cmd = (
-            "if [ -r /proc/stat ]; then "
-            "awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8, $5+$6; exit}' /proc/stat; "
-            "sleep 0.15; "
-            "awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8, $5+$6; exit}' /proc/stat; "
-            "fi"
-        )
-
         compound_script = "\n".join(
             [
                 'echo "===RB_WHO==="',
                 "whoami 2>/dev/null || true",
-                'echo "===RB_CPU==="',
-                cpu_cmd,
                 'echo "===RB_GPU==="',
                 "nvidia-smi --query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits 2>/dev/null || true",
                 'echo "===RB_APPS==="',
                 "nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null || true",
                 'echo "===RB_PS==="',
-                "ps -eo pid=,user=,etimes=,args= 2>/dev/null || true",
+                "ps -eo pid=,ppid=,user=,etimes=,args= 2>/dev/null || true",
                 'echo "===RB_DISK==="',
                 disk_cmd,
                 'echo "===RB_TMUX==="',
@@ -250,15 +300,7 @@ class RemoteProbeManager:
             ]
         )
 
-        cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout={}".format(connect_timeout),
-            ssh_host,
-            "sh -s",
-        ]
+        cmd = ssh_base + ["sh -s"]
         try:
             proc = subprocess.run(
                 cmd,
@@ -270,18 +312,26 @@ class RemoteProbeManager:
             )
         except subprocess.TimeoutExpired:
             return self._build_offline_result(
-                sid, name, "SSH 超时（>{}s），已回退上次缓存".format(total_timeout)
+                sid, name, "SSH 连接超时（>{}s）— 请检查 VPN 或网络".format(total_timeout)
             )
         except Exception as exc:
             return self._build_offline_result(sid, name, "SSH 执行失败: {}".format(exc))
 
         if proc.returncode != 0:
-            err = (proc.stderr or "").strip().splitlines()
-            short_err = err[-1] if err else "退出码 {}".format(proc.returncode)
-            if "Permission denied" in proc.stderr or "passphrase" in proc.stderr.lower():
+            raw_err = proc.stderr or ""
+            err_lines = raw_err.strip().splitlines()
+            short_err = err_lines[-1] if err_lines else "退出码 {}".format(proc.returncode)
+            low = raw_err.lower()
+            if "permission denied" in low or "passphrase" in low:
                 short_err = "免密认证失败（请检查 ssh-agent 或 ~/.ssh/config 密钥配置）"
-            elif "Host key verification failed" in proc.stderr:
-                short_err = "首次连接需先在终端手动 ssh {} 确认主机指纹".format(ssh_host)
+            elif "host key verification failed" in low:
+                short_err = "首次连接需先在终端手动 ssh {} 确认主机指纹".format(ssh_target)
+            elif "could not resolve hostname" in low:
+                short_err = "无法解析主机名（请检查网络或 VPN）"
+            elif "no route to host" in low or "network is unreachable" in low or "timed out" in low:
+                short_err = "网络不可达或连接超时（请检查 VPN 或校网）"
+            elif "connection refused" in low:
+                short_err = "目标主机拒绝 SSH 连接（请检查端口或服务状态）"
             return self._build_offline_result(sid, name, short_err)
 
         return self._parse_compound_output(server, proc.stdout)
@@ -291,7 +341,6 @@ class RemoteProbeManager:
     ) -> Dict[str, Any]:
         sections: Dict[str, List[str]] = {
             "WHO": [],
-            "CPU": [],
             "GPU": [],
             "APPS": [],
             "PS": [],
@@ -311,27 +360,25 @@ class RemoteProbeManager:
 
         remote_user = (sections["WHO"][0].strip() if sections["WHO"] else "") or ""
 
-        # Parse overall CPU %
-        cpu_pct: Optional[int] = None
-        cpu_samples = [ln.strip().split() for ln in sections["CPU"] if len(ln.strip().split()) == 2]
-        if len(cpu_samples) >= 2:
-            try:
-                t1, i1 = int(cpu_samples[0][0]), int(cpu_samples[0][1])
-                t2, i2 = int(cpu_samples[1][0]), int(cpu_samples[1][1])
-                dt = max(1, t2 - t1)
-                di = max(0, i2 - i1)
-                cpu_pct = max(0, min(100, int(round((dt - di) * 100.0 / dt))))
-            except ValueError:
-                cpu_pct = None
-
-        # Parse ps table: pid -> {user, elapsed_sec, args}
+        # Parse ps table: pid -> {ppid, user, elapsed_sec, args}
         ps_map: Dict[int, Dict[str, Any]] = {}
         for line in sections["PS"]:
-            parts = line.strip().split(None, 3)
-            if len(parts) >= 3 and parts[0].isdigit():
+            parts = line.strip().split(None, 4)
+            if len(parts) >= 4 and parts[0].isdigit() and parts[1].isdigit():
+                pid = int(parts[0])
+                ppid = int(parts[1])
+                elapsed = int(parts[3]) if parts[3].isdigit() else 0
+                ps_map[pid] = {
+                    "ppid": ppid,
+                    "user": parts[2],
+                    "elapsed_sec": elapsed,
+                    "args": parts[4] if len(parts) > 4 else "",
+                }
+            elif len(parts) >= 3 and parts[0].isdigit():
                 pid = int(parts[0])
                 elapsed = int(parts[2]) if parts[2].isdigit() else 0
                 ps_map[pid] = {
+                    "ppid": 0,
                     "user": parts[1],
                     "elapsed_sec": elapsed,
                     "args": parts[3] if len(parts) > 3 else "",
@@ -354,9 +401,7 @@ class RemoteProbeManager:
                     "windows": int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 1,
                     "uptime": self._format_duration(max(0, now_ts - created)),
                     "attached": len(parts) > 3 and parts[3] == "1",
-                    "attach_cmd": "ssh -t {} \"tmux attach -t {}\"".format(
-                        server.get("ssh_host", ""), shlex.quote(tname)
-                    ),
+                    "attach_cmd": self._build_tmux_attach_cmd(server, tname),
                 }
             )
 
@@ -466,6 +511,22 @@ class RemoteProbeManager:
             short_cmd = self._shorten_cmd(full_args)
             elapsed = self._format_duration(pinfo.get("elapsed_sec", 0))
             matched_run = active_pid_to_run.get(pid)
+            if not matched_run and pid > 0:
+                # Trace parent-PID chain so child workers spawned by bash/torchrun/deepspeed
+                # still map back to run_track.py's PID even when CUDA_VISIBLE_DEVICES is set inside a script.
+                cur_p = pid
+                seen_p = set()
+                for _ in range(10):
+                    if cur_p in seen_p or cur_p not in ps_map:
+                        break
+                    seen_p.add(cur_p)
+                    ppid = int(ps_map[cur_p].get("ppid") or 0)
+                    if ppid in active_pid_to_run:
+                        matched_run = active_pid_to_run[ppid]
+                        break
+                    if ppid <= 1:
+                        break
+                    cur_p = ppid
             if not matched_run and remote_user and puser == remote_user:
                 matched_run = active_gpu_to_run.get(gobj["index"])
             matched_proj = matched_run.get("project_id") if matched_run else None
@@ -512,8 +573,8 @@ class RemoteProbeManager:
             mount = head[6:]
             idx, cfg = disk_cfg_map.get(mount, (99, {}))
             is_primary = bool(cfg.get("primary")) if has_explicit_primary else (idx == 0)
-            warn_gb = float(cfg.get("warn_gb", 50))
-            danger_gb = float(cfg.get("danger_gb", 10))
+            warn_gb = float(cfg.get("warn_gb", 100))
+            danger_gb = float(cfg.get("danger_gb", 50))
             cols = rest.strip().split()
             if len(cols) >= 5 and cols[1].isdigit() and cols[3].isdigit():
                 total_gb = round(int(cols[1]) / (1024.0 * 1024.0), 1)
@@ -555,7 +616,6 @@ class RemoteProbeManager:
             "online": True,
             "cached": False,
             "mock": False,
-            "cpu_pct": cpu_pct,
             "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "error": None,
             "gpus": gpus,
@@ -577,11 +637,11 @@ class RemoteProbeManager:
                 "lines": self._build_mock_log(log_path),
                 "fetched_at": datetime.now().strftime("%H:%M:%S"),
             }
-        ssh_host = server.get("ssh_host", "")
-        if not ssh_host:
-            return {"ok": False, "error": "服务器未配置 ssh_host", "lines": []}
         connect_timeout = int(self.settings.get("ssh_connect_timeout_sec", 4))
         total_timeout = int(self.settings.get("ssh_total_timeout_sec", 8))
+        ssh_base, _ = self._build_ssh_base_cmd(server, connect_timeout)
+        if not ssh_base:
+            return {"ok": False, "error": "服务器未配置 ssh_host 或 ssh.host", "lines": []}
         n = max(10, min(300, int(lines)))
         if log_path.startswith("~/"):
             qpath = '"$HOME/' + log_path[2:].replace('"', '\\"') + '"'
@@ -590,15 +650,7 @@ class RemoteProbeManager:
         remote_cmd = "if [ -f {0} ]; then tail -n {1} -- {0}; else echo '__RB_LOG_NOT_FOUND__'; fi".format(
             qpath, n
         )
-        cmd = [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout={}".format(connect_timeout),
-            ssh_host,
-            remote_cmd,
-        ]
+        cmd = ssh_base + [remote_cmd]
         try:
             proc = subprocess.run(
                 cmd,
@@ -645,7 +697,13 @@ class RemoteProbeManager:
     @staticmethod
     def _short_run_label(run_id: str) -> str:
         parts = str(run_id or "").split("_")
-        if len(parts) >= 3 and len(parts[0]) == 8 and parts[0].isdigit() and len(parts[1]) == 4 and parts[1].isdigit():
+        if (
+            len(parts) >= 3
+            and len(parts[0]) == 8
+            and parts[0].isdigit()
+            and len(parts[1]) in (4, 6)
+            and parts[1].isdigit()
+        ):
             return "_".join(parts[2:])
         return str(run_id or "")
 
@@ -690,6 +748,67 @@ class RemoteProbeManager:
             return "{}h{}m".format(hrs, mins) if mins else "{}h".format(hrs)
         return "{}m".format(mins)
 
+    @staticmethod
+    def _build_mock_disks(
+        server: Dict[str, Any], presets: Dict[str, Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        sid = server.get("id", "mock")
+        disk_cfgs = [d for d in server.get("disks", []) if isinstance(d, dict) and d.get("mount")]
+        has_explicit_primary = any(d.get("primary") for d in disk_cfgs)
+        out: List[Dict[str, Any]] = []
+        for idx, cfg in enumerate(disk_cfgs):
+            mount = str(cfg.get("mount", "")).strip()
+            is_primary = bool(cfg.get("primary")) if has_explicit_primary else (idx == 0)
+            warn_gb = float(cfg.get("warn_gb", 100))
+            danger_gb = float(cfg.get("danger_gb", 50))
+            if mount in presets:
+                p = presets[mount]
+                avail_gb = float(p["avail_gb"])
+                total_gb = float(p["total_gb"])
+                used_pct = str(p["used_pct"])
+            else:
+                low = mount.lower()
+                if (
+                    not (mount.startswith("/") or mount == "~" or mount.startswith("~/"))
+                    or "invalid" in low
+                    or "notfound" in low
+                ):
+                    out.append(
+                        {
+                            "mount": mount,
+                            "primary": is_primary,
+                            "avail_gb": None,
+                            "total_gb": None,
+                            "used_pct": "N/A",
+                            "level": "unknown",
+                            "warn_gb": warn_gb,
+                            "danger_gb": danger_gb,
+                        }
+                    )
+                    continue
+                hv = int(hashlib.md5("{}:{}".format(sid, mount).encode("utf-8")).hexdigest()[:6], 16)
+                total_gb = 1000.0
+                avail_gb = round(95.0 + (hv % 7600) / 10.0, 1)
+                used_pct = "{}%".format(max(1, min(99, int(round((total_gb - avail_gb) * 100.0 / total_gb)))))
+            level = "ok"
+            if avail_gb <= danger_gb:
+                level = "danger"
+            elif avail_gb <= warn_gb:
+                level = "warn"
+            out.append(
+                {
+                    "mount": mount,
+                    "primary": is_primary,
+                    "avail_gb": avail_gb,
+                    "total_gb": total_gb,
+                    "used_pct": used_pct,
+                    "level": level,
+                    "warn_gb": warn_gb,
+                    "danger_gb": danger_gb,
+                }
+            )
+        return out
+
     def _build_mock_server_data(self, server: Dict[str, Any]) -> Dict[str, Any]:
         sid = server["id"]
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -701,7 +820,6 @@ class RemoteProbeManager:
                 "online": True,
                 "cached": False,
                 "mock": True,
-                "cpu_pct": 24,
                 "fetched_at": now_str,
                 "error": None,
                 "gpus": [
@@ -780,12 +898,15 @@ class RemoteProbeManager:
                         ],
                     },
                 ],
-                "disks": [
-                    {"mount": "/data", "primary": True, "avail_gb": 50.0, "total_gb": 1800.0, "used_pct": "97%", "level": "warn", "warn_gb": 80, "danger_gb": 25},
-                    {"mount": "/home", "primary": False, "avail_gb": 0.0, "total_gb": 100.0, "used_pct": "100%", "level": "danger", "warn_gb": 10, "danger_gb": 2},
-                ],
+                "disks": self._build_mock_disks(
+                    server,
+                    {
+                        "/data": {"avail_gb": 50.0, "total_gb": 1800.0, "used_pct": "97%"},
+                        "/home": {"avail_gb": 0.0, "total_gb": 100.0, "used_pct": "100%"},
+                    },
+                ),
                 "tmux": [
-                    {"name": "bp_s1_drv", "windows": 2, "uptime": "2h14m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-3090 "tmux attach -t bp_s1_drv"'},
+                    {"name": "bp_s1_drv", "windows": 2, "uptime": "2h14m", "attached": False, "attach_cmd": "tmux a -t bp_s1_drv"},
                 ],
                 "runs_by_project": {
                     "sdft-paper": [
@@ -822,6 +943,44 @@ class RemoteProbeManager:
                             "error_summary": "CUDA out of memory: Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total)",
                             "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0218_s1_bs32_oom.log",
                         },
+                        {
+                            "run_id": "20261208_0115_s1_input_only",
+                            "exp_label": "s1_input_only",
+                            "project_id": "sdft-paper",
+                            "status": "done",
+                            "exit_code": 0,
+                            "started_at": "2026-12-08 01:15:00",
+                            "ended_at": "2026-12-08 02:13:20",
+                            "duration": "58m",
+                            "server": sid,
+                            "ssh_host": "mock-gpu-3090",
+                            "gpus": "2",
+                            "pid": 51204,
+                            "tmux_session": "bp_s1_in",
+                            "git_commit": "a1b2c3d",
+                            "git_dirty": False,
+                            "command": "bash run_s1.sh --split dev40 --input_mode article_only --seed 42",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261208_0115_s1_input_only.log",
+                        },
+                        {
+                            "run_id": "20261208_0320_s1_kl05_ablation",
+                            "exp_label": "s1_kl05_ablation",
+                            "project_id": "sdft-paper",
+                            "status": "done",
+                            "exit_code": 0,
+                            "started_at": "2026-12-08 03:20:00",
+                            "ended_at": "2026-12-08 04:32:10",
+                            "duration": "1h 12m",
+                            "server": sid,
+                            "ssh_host": "mock-gpu-3090",
+                            "gpus": "3",
+                            "pid": 52890,
+                            "tmux_session": "bp_s1_kl05",
+                            "git_commit": "a1b2c3d",
+                            "git_dirty": False,
+                            "command": "bash run_s1.sh --split dev40 --kl 0.5 --seed 42",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261208_0320_s1_kl05_ablation.log",
+                        },
                     ],
                 },
             }
@@ -834,7 +993,6 @@ class RemoteProbeManager:
             "online": True,
             "cached": False,
             "mock": True,
-            "cpu_pct": 14,
             "fetched_at": now_str,
             "error": None,
             "gpus": [
@@ -913,13 +1071,16 @@ class RemoteProbeManager:
                     ],
                 },
             ],
-            "disks": [
-                {"mount": "/data", "primary": True, "avail_gb": 642.5, "total_gb": 4000.0, "used_pct": "84%", "level": "ok", "warn_gb": 120, "danger_gb": 40},
-                {"mount": "/home", "primary": False, "avail_gb": 38.2, "total_gb": 100.0, "used_pct": "62%", "level": "ok", "warn_gb": 10, "danger_gb": 2},
-            ],
+            "disks": self._build_mock_disks(
+                server,
+                {
+                    "/data": {"avail_gb": 642.5, "total_gb": 4000.0, "used_pct": "84%"},
+                    "/home": {"avail_gb": 38.2, "total_gb": 100.0, "used_pct": "62%"},
+                },
+            ),
             "tmux": [
-                {"name": "fsdp_r1", "windows": 1, "uptime": "38m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-a800 "tmux attach -t fsdp_r1"'},
-                {"name": "s1_kl01", "windows": 1, "uptime": "52m", "attached": False, "attach_cmd": 'ssh -t mock-gpu-a800 "tmux attach -t s1_kl01"'},
+                {"name": "fsdp_r1", "windows": 1, "uptime": "38m", "attached": False, "attach_cmd": "tmux a -t fsdp_r1"},
+                {"name": "s1_kl01", "windows": 1, "uptime": "52m", "attached": False, "attach_cmd": "tmux a -t s1_kl01"},
             ],
             "runs_by_project": {
                 "sdft-paper": [
@@ -938,7 +1099,28 @@ class RemoteProbeManager:
                         "tmux_session": "s1_kl01",
                         "command": "bash run_s1.sh --split dev40 --kl 0.1 --seed 42",
                         "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_1015_s1_kl01_ablation.log",
-                    }
+                    },
+                    {
+                        "run_id": "20261207_0815_s1_kl02_full",
+                        "exp_label": "s1_kl02_full",
+                        "project_id": "sdft-paper",
+                        "run_type": "formal",
+                        "status": "done",
+                        "live_status": "done",
+                        "exit_code": 0,
+                        "started_at": "2026-12-07 08:15:00",
+                        "ended_at": "2026-12-07 09:42:18",
+                        "duration": "1h 27m",
+                        "server": sid,
+                        "ssh_host": "mock-gpu-a800",
+                        "gpus": "2",
+                        "pid": 19842,
+                        "tmux_session": "s1_kl02",
+                        "git_commit": "a1b2c3d",
+                        "git_dirty": False,
+                        "command": "bash run_s1.sh --split dev40 --kl 0.2 --seed 42 --max_tokens 512",
+                        "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0815_s1_kl02_full.log",
+                    },
                 ],
                 "cs336-r1": [
                     {

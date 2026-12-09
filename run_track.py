@@ -289,6 +289,17 @@ def main() -> int:
         print("ERROR: missing command to run. Example: rt python train.py", file=sys.stderr)
         return 2
 
+    env = os.environ.copy()
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    # Support leading KEY=VAL env assignments after `rt`, e.g. `rt CUDA_VISIBLE_DEVICES=1 python train.py`
+    env_pat = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+    while cmd and env_pat.match(cmd[0]):
+        k, v = cmd.pop(0).split("=", 1)
+        env[k] = v
+    if not cmd:
+        print("ERROR: missing command after env assignments. Example: rt CUDA_VISIBLE_DEVICES=0 python train.py", file=sys.stderr)
+        return 2
+
     ts_slug = datetime.now().strftime("%Y%m%d_%H%M%S")
     tag = opts["name"] or opts["run_type"]
     safe_tag = re.sub(r"[^A-Za-z0-9_-]+", "_", tag)[:24]
@@ -307,9 +318,6 @@ def main() -> int:
     tmux_session = _get_tmux_session()
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     t0 = time.time()
-
-    env = os.environ.copy()
-    env.setdefault("PYTHONUNBUFFERED", "1")
 
     cancelled = {"flag": False}
     child_holder: Dict[str, Optional[subprocess.Popen]] = {"proc": None}
@@ -342,7 +350,7 @@ def main() -> int:
         "status": "running",
         "started_at": started_at,
         "host": socket.gethostname(),
-        "gpus": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+        "gpus": env.get("CUDA_VISIBLE_DEVICES", ""),
         "pid": proc.pid,
         "tmux_session": tmux_session,
         "cwd": cwd,
@@ -355,12 +363,13 @@ def main() -> int:
     }
     _append_jsonl_locked(runs_path, start_record)
 
-    # Stream output live to terminal + log file
+    # Stream output live to terminal + log file (use os.read so small lines flush immediately, never blocking for 4KB)
     try:
         with open(log_path, "wb") as log_fh:
             assert proc.stdout is not None
+            stdout_fd = proc.stdout.fileno()
             while True:
-                chunk = proc.stdout.read(4096)
+                chunk = os.read(stdout_fd, 4096)
                 if not chunk:
                     break
                 sys.stdout.buffer.write(chunk)

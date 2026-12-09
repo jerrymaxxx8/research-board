@@ -6,44 +6,42 @@
   "decisions": [
     {
       "id": "g",
-      "title": "11-29 评测每题明细目录已误清，是否花 35 分钟重跑补齐逐题对比？",
+      "title": "11-29 逐题明细已误清，是否重跑补齐？",
       "urgency": "now",
-      "timing": "分析错题分布前",
-      "context": "汇总分（58.6%）已留在表格，但丢了逐题 JSONL，无法做前后 Bad Case 逐题对照。",
+      "context": "汇总分 58.6% 仍在，但缺逐题 JSONL 做 Bad Case 对照。",
       "options": [
         {
           "key": "1",
-          "label": "重跑一次评测补齐逐题明细（A800 1 卡）",
+          "label": "重跑一次补齐逐题明细 (A800 1 卡)",
           "recommended": true,
-          "cost": "约 35 分钟 · 零代码改动"
+          "cost": "约 35m · 零改动"
         },
         {
           "key": "2",
-          "label": "不重跑，只拿下一版 2d-2 正式结果做逐题分析",
+          "label": "不重跑，仅分析下一版 2d-2 结果",
           "recommended": false,
-          "cost": "0 算力 · 缺旧版逐题基线"
+          "cost": "0 算力"
         }
       ],
       "status": "open"
     },
     {
       "id": "f",
-      "title": "梯度累积期间是否开启 FSDP2 no_sync 减少通信开销？",
+      "title": "梯度累积期间是否开启 FSDP2 no_sync？",
       "urgency": "normal",
-      "timing": "上多卡全量训练前",
-      "context": "目前每 micro-step 都做 all-reduce，通信占总步时约 18%。",
+      "context": "目前每小步 all-reduce 占总步时约 18%。",
       "options": [
         {
           "key": "1",
-          "label": "仅最后一步同步梯度（标准 no_sync）",
+          "label": "开启 no_sync 仅末步同步",
           "recommended": true,
-          "cost": "提速 ~15% · 需补 1 个梯度一致性单测"
+          "cost": "提速 ~15% · 补 1 单测"
         },
         {
           "key": "2",
-          "label": "维持每小步同步，先保数值最简单",
+          "label": "维持每小步同步，保持最简",
           "recommended": false,
-          "cost": "代码最简单 · 训练略慢"
+          "cost": "零改动 · 略慢"
         }
       ],
       "status": "open"
@@ -76,17 +74,15 @@
     {
       "title": "2d-2 手写 FSDP2 训练主循环",
       "status": "active",
-      "note": "A800 GPU 0 运行中（38m）",
       "steps": [
-        { "text": "参数切分 + 前向 all-gather 与反向 reduce-scatter", "status": "done", "note": "单测通过" },
-        { "text": "真数据分片 + 梯度累积 8 步", "status": "active", "note": "显存 14.8G · 跑通中" },
-        { "text": "全局 token loss 平均 + 多卡全量 SFT", "status": "todo", "note": "待 f 确认同步策略" }
+        { "text": "参数切分与前反向通信", "status": "done" },
+        { "text": "真数据分片 + 梯度累积 8 步", "status": "active" },
+        { "text": "全局 token loss 与多卡全量 SFT", "status": "todo" }
       ]
     },
     {
       "title": "2d-3 全量 MATH-500 评测与错题复盘",
-      "status": "todo",
-      "note": "目标冲 60%+"
+      "status": "todo"
     }
   ]
 }
