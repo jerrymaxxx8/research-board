@@ -8,22 +8,24 @@ research-board/
 ├── config/
 │   ├── settings.json        # 端口(9999)、host(127.0.0.1)、远端冷却(30s)、SSH 超时
 │   ├── servers.json         # 多机 SSH 别名/直连参数、disks（监控路径 + 50G 红警阈值）
+│   ├── .servers.secrets.json # 可选（已 .gitignore，chmod 600）：本机密码登录服务器私密密码，运行时合并
 │   └── projects.json        # 多项目顺序、archived 状态、关联 servers（侧栏操作直接写回）
 ├── data/
 │   ├── todos.json           # 全局待办清单（网页直写，与项目 AI 数据彻底隔离）
 │   └── <project_id>/
-│       ├── project.json     # 必选：title / goal / stage / updated_at / decisions / roadmap
+│       ├── project.json     # 必选：title/goal/stage/decisions/roadmap + 隐式 local_repo/remote_repo/env/data_paths/docs
 │       ├── timeline.jsonl   # 必选：纯末尾追加流水（ts / text / 可选 pinned）
-│       ├── records.json     # 按需：通用 4 列（时间/实验/标签/备注）+ metrics/params 抽屉对比
+│       ├── records.json     # 按需：通用 4 列（时间/实验/标签/备注）+ metrics/params 抽屉与最多 5 条并排对比
 │       └── archive/         # 按需：timeline-YYYY-MM.jsonl / decisions-archived.json
 ├── .cache/                  # server.pid / server.log / remote_*.json（进 .gitignore）
 ├── server.py                # 标准库 ThreadingHTTPServer（ETag 304 + 原子写接口 + 日志白名单）
 ├── remote_probe.py          # 单次复合 SSH（whoami/GPU/df/tmux/runs.jsonl）+ 零写盘缓存
-├── board.py                 # AI 安全填表 CLI（fcntl 锁 + 原子替换 + 归档 + 校验）
-├── run_track.py             # 远端零依赖实验记账壳（仅写启停 2 次）
+├── board.py                 # AI 安全填表 CLI（init / server upsert / secret / stage / roadmap / decision / record / archive / validate）
+├── run_track.py             # 远端零依赖实验记账壳（支持 --deploy-server 一键部署，仅写启停 2 次）
 ├── index.html               # 单文件前端（零定时器、无 backdrop-filter / 无 sticky / 无动画）
 ├── start.sh / stop.sh       # 智能启停脚本
-└── AGENT_GUIDE.md           # 给本机 AI 的极简填表规范
+├── AGENT_GUIDE.md           # 给任意 AI 会话的 ≤100 行通用分场景填表 SOP
+└── AI_SNIPPET.md            # 5 行极短外挂引用片段（可按需贴入 Claude Code / Cursor / Codex）
 ```
 
 ## 二、HTTP 接口一览

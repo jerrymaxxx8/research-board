@@ -12,6 +12,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import threading
@@ -436,6 +437,15 @@ class RemoteProbeManager:
         for pid, rmap in merged_runs.items():
             items = list(rmap.values())
             for r in items:
+                if not r.get("finished_at") and r.get("ended_at"):
+                    r["finished_at"] = r["ended_at"]
+                if r.get("duration_sec") is not None:
+                    try:
+                        r["duration"] = self._format_duration(int(float(r["duration_sec"])))
+                    except Exception:
+                        pass
+                elif r.get("duration"):
+                    r["duration"] = self._normalize_duration_str(str(r["duration"]))
                 if r.get("status") == "running":
                     rpid = r.get("pid")
                     rtmux = r.get("tmux_session")
@@ -447,6 +457,8 @@ class RemoteProbeManager:
                         r["error_summary"] = r["live_warning"]
                     else:
                         r["live_status"] = "running"
+                        if pid_alive and ps_map[rpid].get("elapsed_sec") is not None:
+                            r["duration"] = self._format_duration(int(ps_map[rpid]["elapsed_sec"]))
                         if isinstance(rpid, int):
                             active_pid_to_run[rpid] = r
                         for gtok in str(r.get("gpus") or "").replace(" ", "").split(","):
@@ -740,13 +752,31 @@ class RemoteProbeManager:
 
     @staticmethod
     def _format_duration(seconds: int) -> str:
-        if seconds < 60:
-            return "{}s".format(seconds)
-        mins, sec = divmod(seconds, 60)
-        hrs, mins = divmod(mins, 60)
+        total_mins = int(max(0, int(seconds)) // 60)
+        days, rem = divmod(total_mins, 1440)
+        hrs, mins = divmod(rem, 60)
+        parts: List[str] = []
+        if days > 0:
+            parts.append("{}d".format(days))
         if hrs > 0:
-            return "{}h{}m".format(hrs, mins) if mins else "{}h".format(hrs)
-        return "{}m".format(mins)
+            parts.append("{}h".format(hrs))
+        if mins > 0 or not parts:
+            parts.append("{}m".format(mins))
+        return "".join(parts)
+
+    @classmethod
+    def _normalize_duration_str(cls, raw: str) -> str:
+        s = raw.strip()
+        if not s:
+            return ""
+        m = re.match(r"^(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$", s, re.I)
+        if m and any(m.groups()):
+            d = int(m.group(1) or 0)
+            h = int(m.group(2) or 0)
+            mn = int(m.group(3) or 0)
+            sec = int(m.group(4) or 0)
+            return cls._format_duration(d * 86400 + h * 3600 + mn * 60 + sec)
+        return s
 
     @staticmethod
     def _build_mock_disks(
@@ -927,13 +957,14 @@ class RemoteProbeManager:
                             "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0955_dev40_s1.log",
                         },
                         {
-                            "run_id": "20261207_1042_s1_bs4_oom",
+                            "run_id": "20261209_1042_s1_bs4_oom",
                             "exp_label": "s1_bs4_oom",
                             "project_id": "sdft-paper",
                             "status": "failed",
                             "exit_code": 1,
-                            "started_at": "2026-12-07 10:42:00",
-                            "duration": "11m44s",
+                            "started_at": "2026-12-09 10:42:00",
+                            "finished_at": "2026-12-09 10:53:44",
+                            "duration": "11m",
                             "server": sid,
                             "ssh_host": "mock-gpu-3090",
                             "gpus": "0",
@@ -944,13 +975,13 @@ class RemoteProbeManager:
                             "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0218_s1_bs32_oom.log",
                         },
                         {
-                            "run_id": "20261208_0115_s1_input_only",
+                            "run_id": "20261209_0115_s1_input_only",
                             "exp_label": "s1_input_only",
                             "project_id": "sdft-paper",
                             "status": "done",
                             "exit_code": 0,
-                            "started_at": "2026-12-08 01:15:00",
-                            "ended_at": "2026-12-08 02:13:20",
+                            "started_at": "2026-12-09 01:15:00",
+                            "finished_at": "2026-12-09 02:13:20",
                             "duration": "58m",
                             "server": sid,
                             "ssh_host": "mock-gpu-3090",
@@ -960,17 +991,17 @@ class RemoteProbeManager:
                             "git_commit": "a1b2c3d",
                             "git_dirty": False,
                             "command": "bash run_s1.sh --split dev40 --input_mode article_only --seed 42",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261208_0115_s1_input_only.log",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261209_0115_s1_input_only.log",
                         },
                         {
-                            "run_id": "20261208_0320_s1_kl05_ablation",
+                            "run_id": "20261209_0320_s1_kl05_ablation",
                             "exp_label": "s1_kl05_ablation",
                             "project_id": "sdft-paper",
                             "status": "done",
                             "exit_code": 0,
-                            "started_at": "2026-12-08 03:20:00",
-                            "ended_at": "2026-12-08 04:32:10",
-                            "duration": "1h 12m",
+                            "started_at": "2026-12-09 03:20:00",
+                            "finished_at": "2026-12-09 04:32:10",
+                            "duration": "1h12m",
                             "server": sid,
                             "ssh_host": "mock-gpu-3090",
                             "gpus": "3",
@@ -979,7 +1010,7 @@ class RemoteProbeManager:
                             "git_commit": "a1b2c3d",
                             "git_dirty": False,
                             "command": "bash run_s1.sh --split dev40 --kl 0.5 --seed 42",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261208_0320_s1_kl05_ablation.log",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261209_0320_s1_kl05_ablation.log",
                         },
                     ],
                 },
@@ -1101,16 +1132,16 @@ class RemoteProbeManager:
                         "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_1015_s1_kl01_ablation.log",
                     },
                     {
-                        "run_id": "20261207_0815_s1_kl02_full",
+                        "run_id": "20261209_0815_s1_kl02_full",
                         "exp_label": "s1_kl02_full",
                         "project_id": "sdft-paper",
                         "run_type": "formal",
                         "status": "done",
                         "live_status": "done",
                         "exit_code": 0,
-                        "started_at": "2026-12-07 08:15:00",
-                        "ended_at": "2026-12-07 09:42:18",
-                        "duration": "1h 27m",
+                        "started_at": "2026-12-09 08:15:00",
+                        "finished_at": "2026-12-09 09:42:18",
+                        "duration": "1h27m",
                         "server": sid,
                         "ssh_host": "mock-gpu-a800",
                         "gpus": "2",
@@ -1119,7 +1150,7 @@ class RemoteProbeManager:
                         "git_commit": "a1b2c3d",
                         "git_dirty": False,
                         "command": "bash run_s1.sh --split dev40 --kl 0.2 --seed 42 --max_tokens 512",
-                        "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0815_s1_kl02_full.log",
+                        "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261209_0815_s1_kl02_full.log",
                     },
                 ],
                 "cs336-r1": [

@@ -24,7 +24,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from remote_probe import RemoteProbeManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "0.4.42"
+APP_VERSION = "0.5.11"
 MAX_POST_BYTES = 2 * 1024 * 1024
 
 
@@ -121,22 +121,39 @@ class BoardContext:
     def servers_cfg_path(self) -> str:
         return os.path.join(self.base_dir, "config", "servers.json")
 
+    def servers_secrets_path(self) -> str:
+        return os.path.join(self.base_dir, "config", ".servers.secrets.json")
+
     def load_configs(self) -> Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
         errors: Dict[str, str] = {}
         settings, e1 = _read_json_safe(os.path.join(self.base_dir, "config", "settings.json"), {})
         if e1:
             errors["config/settings.json"] = e1
-        servers_doc, e2 = _read_json_safe(os.path.join(self.base_dir, "config", "servers.json"), {"servers": []})
+        servers_doc, e2 = _read_json_safe(self.servers_cfg_path(), {"servers": []})
         if e2:
             errors["config/servers.json"] = e2
         projects_doc, e3 = _read_json_safe(self.projects_cfg_path(), {"projects": []})
         if e3:
             errors["config/projects.json"] = e3
+        servers_list: List[Dict[str, Any]] = servers_doc.get("servers", [])
+        # Merge local-only gitignored secrets (e.g. password for password-auth SSH) in memory on 127.0.0.1
+        secrets_doc, _ = _read_json_safe(self.servers_secrets_path(), {})
+        if isinstance(secrets_doc, dict) and secrets_doc:
+            for srv in servers_list:
+                if not isinstance(srv, dict):
+                    continue
+                sec = secrets_doc.get(srv.get("id"))
+                if isinstance(sec, dict) and sec:
+                    ssh_obj = dict(srv.get("ssh")) if isinstance(srv.get("ssh"), dict) else {}
+                    for k, v in sec.items():
+                        if v is not None and str(v) != "":
+                            ssh_obj[k] = v
+                    srv["ssh"] = ssh_obj
         self.settings = settings or self.settings
         self.probe_mgr.settings = self.settings
         return (
             self.settings,
-            servers_doc.get("servers", []),
+            servers_list,
             projects_doc.get("projects", []),
             errors,
         )
@@ -160,7 +177,8 @@ class BoardContext:
         parts: List[str] = [
             "v:" + APP_VERSION,
             self._stat_sig(os.path.join(self.base_dir, "config", "settings.json")),
-            self._stat_sig(os.path.join(self.base_dir, "config", "servers.json")),
+            self._stat_sig(self.servers_cfg_path()),
+            self._stat_sig(self.servers_secrets_path()),
             self._stat_sig(self.projects_cfg_path()),
             self._stat_sig(self.todos_path()),
         ]
@@ -225,6 +243,11 @@ class BoardContext:
                     "title": pdoc.get("title") or proj.get("name") or pid,
                     "goal": pdoc.get("goal", ""),
                     "stage": pdoc.get("stage", ""),
+                    "local_repo": pdoc.get("local_repo", ""),
+                    "remote_repo": pdoc.get("remote_repo", ""),
+                    "env": pdoc.get("env", ""),
+                    "data_paths": pdoc.get("data_paths", ""),
+                    "docs": pdoc.get("docs", ""),
                     "updated_at": pdoc.get("updated_at", ""),
                     "decisions": pdoc.get("decisions", []) if isinstance(pdoc.get("decisions"), list) else [],
                     "roadmap": pdoc.get("roadmap", []) if isinstance(pdoc.get("roadmap"), list) else [],

@@ -12,6 +12,8 @@ import contextlib
 import fcntl
 import json
 import os
+import re
+import threading
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -27,11 +29,53 @@ def _load_json(path: str, default: Any) -> Any:
 
 def _atomic_write_json(path: str, obj: Any) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = "{}.tmp.{}".format(path, os.getpid())
+    tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path: str) -> Iterator[None]:
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    fh = open(lock_path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            fh.close()
+
+
+def _parse_flex_meta(raw: str) -> Any:
+    """Parse string, JSON object, or JSON array metadata cleanly."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if s[0] in ("{", "["):
+        return json.loads(s)
+    return s
+
+
+def _apply_optional_meta(pdoc: Dict[str, Any], args: argparse.Namespace) -> None:
+    for attr, key in (
+        ("local_repo", "local_repo"),
+        ("remote_repo", "remote_repo"),
+        ("env", "env"),
+        ("data_paths", "data_paths"),
+        ("docs", "docs"),
+    ):
+        raw = getattr(args, attr, None)
+        if raw is None:
+            continue
+        val = _parse_flex_meta(raw) if attr != "local_repo" else str(raw).strip()
+        if val:
+            pdoc[key] = val
+        else:
+            pdoc.pop(key, None)
 
 
 def _resolve_project_dir(project_id: str) -> str:
@@ -120,6 +164,77 @@ def _archive_timeline_locked(pdir: str, keep: int = 100) -> int:
 # ----------------------------------------------------------------------
 # Subcommands
 # ----------------------------------------------------------------------
+def cmd_init(args: argparse.Namespace) -> None:
+    pid = str(args.project or "").strip()
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", pid):
+        raise SystemExit("ERROR: project id must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+    name = str(args.name or "").strip()
+    if not name:
+        raise SystemExit("ERROR: --name cannot be empty")
+
+    settings = _load_json(os.path.join(BASE_DIR, "config", "settings.json"), {})
+    data_root = settings.get("data_dir", "data")
+    if not os.path.isabs(data_root):
+        data_root = os.path.join(BASE_DIR, data_root)
+
+    servers_list: Optional[List[str]] = None
+    if args.servers is not None:
+        servers_list = [s.strip() for s in args.servers.split(",") if s.strip()]
+
+    cfg_path = os.path.join(BASE_DIR, "config", "projects.json")
+    cfg_lock = os.path.join(BASE_DIR, "config", ".projects.lock")
+    created_cfg = False
+    with _file_lock(cfg_lock):
+        doc = _load_json(cfg_path, {"projects": []})
+        projects = doc.setdefault("projects", [])
+        existing = next((p for p in projects if p.get("id") == pid), None)
+        if existing is None:
+            entry: Dict[str, Any] = {
+                "id": pid,
+                "name": name[:80],
+                "servers": servers_list or [],
+                "archived": False,
+            }
+            projects.append(entry)
+            created_cfg = True
+        else:
+            existing["name"] = name[:80]
+            if servers_list is not None:
+                existing["servers"] = servers_list
+        _atomic_write_json(cfg_path, doc)
+
+    pdir = os.path.join(data_root, pid)
+    ppath = os.path.join(pdir, "project.json")
+    tpath = os.path.join(pdir, "timeline.jsonl")
+    with _project_lock(pdir):
+        if os.path.isfile(ppath):
+            pdoc = _load_json(ppath, {})
+            pdoc["title"] = name[:80]
+            if args.goal is not None:
+                pdoc["goal"] = args.goal.strip()
+            if args.stage is not None:
+                pdoc["stage"] = args.stage.strip()
+            _apply_optional_meta(pdoc, args)
+            _touch_project(pdoc)
+            _atomic_write_json(ppath, pdoc)
+        else:
+            pdoc = {
+                "title": name[:80],
+                "goal": (args.goal or "").strip(),
+                "stage": (args.stage or "").strip(),
+                "updated_at": _now_str(),
+                "decisions": [],
+                "roadmap": [],
+            }
+            _apply_optional_meta(pdoc, args)
+            _atomic_write_json(ppath, pdoc)
+        if not os.path.isfile(tpath):
+            with open(tpath, "w", encoding="utf-8") as fh:
+                fh.write("")
+
+    print("OK project {}: {} ({})".format("initialized" if created_cfg else "updated", pid, pdir))
+
+
 def cmd_timeline_add(args: argparse.Namespace) -> None:
     pdir = _resolve_project_dir(args.project)
     entry: Dict[str, Any] = {
@@ -155,6 +270,7 @@ def cmd_stage(args: argparse.Namespace) -> None:
             pdoc["stage"] = args.stage
         if args.goal is not None:
             pdoc["goal"] = args.goal
+        _apply_optional_meta(pdoc, args)
         _touch_project(pdoc)
         _atomic_write_json(ppath, pdoc)
     print("OK stage updated: {} ({})".format(args.project, pdoc["updated_at"]))
@@ -199,17 +315,64 @@ def cmd_decision_resolve(args: argparse.Namespace) -> None:
         for item in pdoc.get("decisions", []):
             if item.get("id") == args.id:
                 item["status"] = "resolved"
-                item["chosen"] = args.chosen
+                chosen = str(args.chosen or "").strip()
+                if chosen:
+                    item["chosen"] = chosen
+                else:
+                    item.pop("chosen", None)
                 item["resolved_at"] = _now_str()
                 if args.note:
                     item["resolution_note"] = args.note
+                elif not chosen and not item.get("resolution_note"):
+                    item["resolution_note"] = "已知晓"
                 found = True
                 break
         if not found:
             raise SystemExit("ERROR: decision '{}' not found".format(args.id))
         _touch_project(pdoc)
         _atomic_write_json(ppath, pdoc)
-    print("OK decision resolved: {} -> {}".format(args.id, args.chosen))
+    print("OK decision resolved: {} -> {}".format(args.id, args.chosen or (args.note or "已知晓")))
+
+
+def cmd_roadmap_set(args: argparse.Namespace) -> None:
+    pdir = _resolve_project_dir(args.project)
+    stages = _parse_json_arg(args.json, args.file)
+    if not isinstance(stages, list):
+        raise SystemExit("ERROR: roadmap payload must be a JSON array of stage objects")
+    valid_st = ("done", "active", "todo")
+    cleaned: List[Dict[str, Any]] = []
+    for idx, st in enumerate(stages):
+        if not isinstance(st, dict) or not str(st.get("title") or "").strip():
+            raise SystemExit("ERROR: stage[{}] must be an object with non-empty 'title'".format(idx))
+        status = str(st.get("status") or "todo").strip()
+        if status not in valid_st:
+            raise SystemExit("ERROR: stage[{}].status must be one of {}".format(idx, valid_st))
+        out_st: Dict[str, Any] = {"title": str(st["title"]).strip(), "status": status}
+        if st.get("note"):
+            out_st["note"] = str(st["note"]).strip()
+        raw_steps = st.get("steps")
+        if isinstance(raw_steps, list) and raw_steps:
+            csteps: List[Dict[str, Any]] = []
+            for sidx, sp in enumerate(raw_steps):
+                if not isinstance(sp, dict) or not str(sp.get("text") or "").strip():
+                    raise SystemExit("ERROR: stage[{}].steps[{}] missing 'text'".format(idx, sidx))
+                sp_st = str(sp.get("status") or "todo").strip()
+                if sp_st not in valid_st:
+                    raise SystemExit("ERROR: stage[{}].steps[{}].status invalid".format(idx, sidx))
+                c_sp: Dict[str, Any] = {"text": str(sp["text"]).strip(), "status": sp_st}
+                if sp.get("note"):
+                    c_sp["note"] = str(sp["note"]).strip()
+                csteps.append(c_sp)
+            out_st["steps"] = csteps
+        cleaned.append(out_st)
+
+    ppath = os.path.join(pdir, "project.json")
+    with _project_lock(pdir):
+        pdoc = _load_json(ppath, {})
+        pdoc["roadmap"] = cleaned
+        _touch_project(pdoc)
+        _atomic_write_json(ppath, pdoc)
+    print("OK roadmap replaced: {} stage(s) ({})".format(len(cleaned), pdoc["updated_at"]))
 
 
 def cmd_roadmap_step(args: argparse.Namespace) -> None:
@@ -237,18 +400,80 @@ def cmd_roadmap_step(args: argparse.Namespace) -> None:
     print("OK roadmap updated: stage={} step={}".format(args.stage_index, args.step_index))
 
 
+def _record_sort_key(row: Dict[str, Any]) -> str:
+    d = str(row.get("date") or row.get("ts") or "").strip()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})", d)
+    if m:
+        return "{} {}".format(m.group(1), m.group(2))
+    rid = str(row.get("run_id") or "").strip()
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(?:\d{2})?(?:_|$)", rid)
+    if m:
+        return "{}-{}-{} {}:{}".format(m.group(1), m.group(2), m.group(3), m.group(4), m.group(5))
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})", d)
+    if m:
+        return "{} 00:00".format(m.group(1))
+    return ""
+
+
+def _format_duration_dhm(val: Any) -> str:
+    """Normalize elapsed seconds or duration string into compact 'dhm' (e.g. '1d2h15m', '1h27m', '11m', '0m')."""
+    if val is None or val == "":
+        return ""
+    total_sec: Optional[float] = None
+    if isinstance(val, (int, float)):
+        total_sec = max(0.0, float(val))
+    else:
+        s = str(val).strip()
+        if not s:
+            return ""
+        m = re.match(r"^(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$", s, re.I)
+        if m and any(m.groups()):
+            total_sec = (
+                int(m.group(1) or 0) * 86400
+                + int(m.group(2) or 0) * 3600
+                + int(m.group(3) or 0) * 60
+                + int(m.group(4) or 0)
+            )
+        else:
+            return s
+    total_mins = int(total_sec // 60)
+    days, rem = divmod(total_mins, 1440)
+    hrs, mins = divmod(rem, 60)
+    parts: List[str] = []
+    if days > 0:
+        parts.append("{}d".format(days))
+    if hrs > 0:
+        parts.append("{}h".format(hrs))
+    if mins > 0 or not parts:
+        parts.append("{}m".format(mins))
+    return "".join(parts)
+
+
 def cmd_record_upsert(args: argparse.Namespace) -> None:
     pdir = _resolve_project_dir(args.project)
     row = _parse_json_arg(args.json, args.file)
     if not isinstance(row, dict):
         raise SystemExit("ERROR: record row must be a JSON object")
-    if not row.get("id") and not row.get("run_id"):
-        raise SystemExit("ERROR: record row must include 'id' or 'run_id'")
-    row.setdefault("id", row.get("run_id"))
     if not row.get("name") and not isinstance(row.get("cells"), dict):
         raise SystemExit("ERROR: record row must include 'name' (or legacy 'cells' dict)")
+    if not row.get("id"):
+        if row.get("run_id"):
+            row["id"] = str(row["run_id"])
+        else:
+            slug = re.sub(r"[^a-zA-Z0-9]+", "-", str(row.get("name", "rec"))).strip("-").lower()[:24] or "rec"
+            row["id"] = "{}-{}".format(datetime.now().strftime("%m%d-%H%M"), slug)
     if not row.get("date"):
-        row["date"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        fin = str(row.get("finished_at") or row.get("ended_at") or "").strip()
+        row["date"] = fin[:16] if len(fin) >= 16 else _now_str()
+    if row.get("duration") not in (None, ""):
+        row["duration"] = _format_duration_dhm(row["duration"])
+    elif row.get("duration_sec") is not None:
+        row["duration"] = _format_duration_dhm(row["duration_sec"])
+    # Normalize empty tag so user-set tags are preserved and blank tags aren't written
+    if "tag" in row:
+        raw_tag = row.get("tag")
+        if not isinstance(raw_tag, dict) or not str(raw_tag.get("text") or "").strip():
+            row.pop("tag", None)
 
     rpath = os.path.join(pdir, "records.json")
     with _project_lock(pdir):
@@ -275,8 +500,145 @@ def cmd_record_upsert(args: argparse.Namespace) -> None:
                 break
         if not replaced:
             rows.insert(0, row)
+        rows.sort(key=_record_sort_key, reverse=True)
         _atomic_write_json(rpath, rdoc)
     print("OK record {}: {}".format("updated" if replaced else "added", row["id"]))
+    if len(str(row.get("note") or "")) > 36:
+        print("WARN: record note > 36 chars (recommended <= 24 chars for clean table scan)")
+    if not row.get("metrics") and not row.get("cells"):
+        print("WARN: record has empty 'metrics' dict (put key scores/losses in metrics for Drawer & Diff)")
+
+
+def cmd_server_upsert(args: argparse.Namespace) -> None:
+    sid = str(args.server or "").strip()
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", sid):
+        raise SystemExit("ERROR: server id must match ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+    cfg_path = os.path.join(BASE_DIR, "config", "servers.json")
+    cfg_lock = os.path.join(BASE_DIR, "config", ".servers.lock")
+    created = False
+    with _file_lock(cfg_lock):
+        doc = _load_json(cfg_path, {"servers": []})
+        servers: List[Dict[str, Any]] = doc.setdefault("servers", [])
+        srv = next((s for s in servers if isinstance(s, dict) and s.get("id") == sid), None)
+        if srv is None:
+            if not (args.name or "").strip():
+                raise SystemExit("ERROR: --name is required when adding a new server")
+            srv = {"id": sid, "name": args.name.strip()[:80], "disks": []}
+            servers.append(srv)
+            created = True
+        else:
+            if args.name is not None and args.name.strip():
+                srv["name"] = args.name.strip()[:80]
+            if args.clear_mock:
+                srv.pop("mock", None)
+
+        if args.ssh_host is not None:
+            if args.ssh_host.strip():
+                srv["ssh_host"] = args.ssh_host.strip()
+            else:
+                srv.pop("ssh_host", None)
+
+        if args.remote_board_dir is not None:
+            if args.remote_board_dir.strip():
+                srv["remote_board_dir"] = args.remote_board_dir.strip()
+            else:
+                srv.pop("remote_board_dir", None)
+
+        if args.work_dir is not None:
+            if args.work_dir.strip():
+                srv["work_dir"] = args.work_dir.strip()
+            else:
+                srv.pop("work_dir", None)
+
+        ssh_updates = any(
+            getattr(args, k, None) is not None
+            for k in ("host", "port", "user", "auth", "key_path", "proxy_jump", "password_hint")
+        )
+        if ssh_updates:
+            ssh_obj = dict(srv.get("ssh")) if isinstance(srv.get("ssh"), dict) else {}
+            if args.host is not None:
+                if args.host.strip():
+                    ssh_obj["host"] = args.host.strip()
+                else:
+                    ssh_obj.pop("host", None)
+            if args.port is not None:
+                ssh_obj["port"] = int(args.port)
+            if args.user is not None:
+                if args.user.strip():
+                    ssh_obj["user"] = args.user.strip()
+                else:
+                    ssh_obj.pop("user", None)
+            if args.auth is not None:
+                ssh_obj["auth"] = args.auth
+            if args.key_path is not None:
+                if args.key_path.strip():
+                    ssh_obj["key_path"] = args.key_path.strip()
+                else:
+                    ssh_obj.pop("key_path", None)
+            if args.proxy_jump is not None:
+                if args.proxy_jump.strip():
+                    ssh_obj["proxy_jump"] = args.proxy_jump.strip()
+                else:
+                    ssh_obj.pop("proxy_jump", None)
+            if args.password_hint is not None:
+                if args.password_hint.strip():
+                    ssh_obj["password_hint"] = args.password_hint.strip()
+                else:
+                    ssh_obj.pop("password_hint", None)
+            srv["ssh"] = ssh_obj
+
+        if args.disks is not None:
+            old_map = {
+                str(d.get("mount", "")).strip(): d
+                for d in srv.get("disks", [])
+                if isinstance(d, dict) and d.get("mount")
+            }
+            new_disks: List[Dict[str, Any]] = []
+            for idx, raw_m in enumerate(args.disks.split(",")):
+                m = raw_m.strip()
+                if not m:
+                    continue
+                if len(m) > 1 and m.endswith("/"):
+                    m = m.rstrip("/") or "/"
+                prev = old_map.get(m, {})
+                entry: Dict[str, Any] = {"mount": m}
+                if idx == 0:
+                    entry["primary"] = True
+                entry["warn_gb"] = prev.get("warn_gb", 100)
+                entry["danger_gb"] = prev.get("danger_gb", 50)
+                new_disks.append(entry)
+            srv["disks"] = new_disks
+
+        _atomic_write_json(cfg_path, doc)
+    print("OK server {}: {} ({})".format("added" if created else "updated", sid, srv.get("name", sid)))
+
+
+def cmd_secret(args: argparse.Namespace) -> None:
+    sid = str(args.server or "").strip()
+    if not sid:
+        raise SystemExit("ERROR: --server cannot be empty")
+    sec_path = os.path.join(BASE_DIR, "config", ".servers.secrets.json")
+    sec_lock = os.path.join(BASE_DIR, "config", ".servers.lock")
+    with _file_lock(sec_lock):
+        doc = _load_json(sec_path, {})
+        if not isinstance(doc, dict):
+            doc = {}
+        if args.clear:
+            doc.pop(sid, None)
+        else:
+            pwd = str(args.password or "")
+            if not pwd:
+                raise SystemExit("ERROR: provide --password or --clear")
+            entry = doc.get(sid) if isinstance(doc.get(sid), dict) else {}
+            entry["password"] = pwd
+            doc[sid] = entry
+        _atomic_write_json(sec_path, doc)
+        try:
+            os.chmod(sec_path, 0o600)
+        except OSError:
+            pass
+    print("OK local secret {} for server '{}' (gitignored, chmod 600)".format("cleared" if args.clear else "saved", sid))
 
 
 def cmd_archive(args: argparse.Namespace) -> None:
@@ -312,11 +674,20 @@ def cmd_archive(args: argparse.Namespace) -> None:
 
 def cmd_validate(args: argparse.Namespace) -> None:
     ok = True
+    warnings: List[str] = []
     for cfg in ("settings.json", "servers.json", "projects.json"):
         cpath = os.path.join(BASE_DIR, "config", cfg)
         try:
             with open(cpath, "r", encoding="utf-8") as fh:
-                json.load(fh)
+                doc = json.load(fh)
+            if cfg == "servers.json" and isinstance(doc, dict):
+                for srv in doc.get("servers", []):
+                    ssh = srv.get("ssh") if isinstance(srv, dict) else None
+                    if isinstance(ssh, dict):
+                        for forbidden in ("password", "private_key", "passphrase"):
+                            if str(ssh.get(forbidden) or "").strip():
+                                ok = False
+                                print("FAIL config/servers.json ({}): forbidden secret field '{}' (store local-only passwords in gitignored config/.servers.secrets.json instead)".format(srv.get("id"), forbidden))
         except Exception as exc:
             ok = False
             print("FAIL config/{}: {}".format(cfg, exc))
@@ -344,10 +715,23 @@ def cmd_validate(args: argparse.Namespace) -> None:
                 continue
             try:
                 with open(fpath, "r", encoding="utf-8") as fh:
-                    json.load(fh)
+                    doc = json.load(fh)
             except Exception as exc:
                 ok = False
                 print("FAIL {}/{}: {}".format(pid, fname, exc))
+                continue
+
+            if fname == "records.json" and isinstance(doc, dict):
+                for r in doc.get("rows", []):
+                    if not isinstance(r, dict):
+                        continue
+                    rid = r.get("id", "?")
+                    if not r.get("name") and not r.get("cells"):
+                        warnings.append("{}/records {}: missing 'name'".format(pid, rid))
+                    dt = str(r.get("date") or "").strip()
+                    if dt and not re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}", dt):
+                        warnings.append("{}/records {}: date '{}' missing HH:MM".format(pid, rid, dt))
+
         tpath = os.path.join(pdir, "timeline.jsonl")
         if os.path.isfile(tpath):
             with open(tpath, "r", encoding="utf-8") as fh:
@@ -359,14 +743,35 @@ def cmd_validate(args: argparse.Namespace) -> None:
                     except Exception as exc:
                         ok = False
                         print("FAIL {}/timeline.jsonl line {}: {}".format(pid, idx, exc))
-    if not ok:
+
+    for w in warnings:
+        print("WARN {}".format(w))
+    if not ok or (getattr(args, "strict", False) and warnings):
         raise SystemExit(1)
-    print("OK all checked V2 files valid ({} project(s))".format(len(target_ids)))
+    print(
+        "OK all checked V2 files valid ({} project(s){})".format(
+            len(target_ids), ", {} warning(s)".format(len(warnings)) if warnings else ""
+        )
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Research Board V2 CLI helper")
     sub = parser.add_subparsers(dest="domain", required=True)
+
+    # init
+    p_init = sub.add_parser("init")
+    p_init.add_argument("-p", "--project", required=True)
+    p_init.add_argument("--name", required=True)
+    p_init.add_argument("--goal")
+    p_init.add_argument("--stage")
+    p_init.add_argument("--servers", help="comma-separated server IDs from config/servers.json")
+    p_init.add_argument("--local-repo")
+    p_init.add_argument("--remote-repo", help="path string or JSON dict {server_id: path}")
+    p_init.add_argument("--env", help="Python/Conda activation string or JSON dict {server_id: cmd}")
+    p_init.add_argument("--data-paths", help="path string, JSON array, or JSON dict {label: path}")
+    p_init.add_argument("--docs", help="core doc path string or JSON array")
+    p_init.set_defaults(func=cmd_init)
 
     # timeline
     p_tl = sub.add_parser("timeline")
@@ -384,6 +789,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("-p", "--project", required=True)
     p_st.add_argument("--stage")
     p_st.add_argument("--goal")
+    p_st.add_argument("--local-repo")
+    p_st.add_argument("--remote-repo", help="path string or JSON dict {server_id: path}")
+    p_st.add_argument("--env", help="Python/Conda activation string or JSON dict {server_id: cmd}")
+    p_st.add_argument("--data-paths", help="path string, JSON array, or JSON dict {label: path}")
+    p_st.add_argument("--docs", help="core doc path string or JSON array")
     p_st.set_defaults(func=cmd_stage)
 
     # decision
@@ -398,7 +808,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dec_res = s_dec.add_parser("resolve")
     p_dec_res.add_argument("-p", "--project", required=True)
     p_dec_res.add_argument("--id", required=True)
-    p_dec_res.add_argument("--chosen", required=True)
+    p_dec_res.add_argument("--chosen", default="")
     p_dec_res.add_argument("--note")
     p_dec_res.set_defaults(func=cmd_decision_resolve)
 
@@ -412,6 +822,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_rm_step.add_argument("--status", required=True, choices=["done", "active", "todo"])
     p_rm_step.add_argument("--note")
     p_rm_step.set_defaults(func=cmd_roadmap_step)
+
+    p_rm_set = s_rm.add_parser("set")
+    p_rm_set.add_argument("-p", "--project", required=True)
+    p_rm_set.add_argument("--json")
+    p_rm_set.add_argument("--file")
+    p_rm_set.set_defaults(func=cmd_roadmap_set)
 
     # record
     p_rec = sub.add_parser("record")
@@ -431,9 +847,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_arch.add_argument("--keep-resolved", type=int, default=15)
     p_arch.set_defaults(func=cmd_archive)
 
+    # server upsert (safe locked edit of config/servers.json)
+    p_srv = sub.add_parser("server")
+    s_srv = p_srv.add_subparsers(dest="action", required=True)
+    p_srv_up = s_srv.add_parser("upsert")
+    p_srv_up.add_argument("-s", "--server", required=True)
+    p_srv_up.add_argument("--name", help="display name (GPU model only, e.g. 'RTX 3090', 'A800')")
+    p_srv_up.add_argument("--ssh-host", help="optional ~/.ssh/config alias")
+    p_srv_up.add_argument("--host", help="server IP or hostname")
+    p_srv_up.add_argument("--port", type=int, help="SSH port (default 22)")
+    p_srv_up.add_argument("--user", help="SSH login user")
+    p_srv_up.add_argument("--auth", choices=["key", "password"])
+    p_srv_up.add_argument("--key-path", help="local private key file path, e.g. ~/.ssh/id_ed25519")
+    p_srv_up.add_argument("--proxy-jump", help="optional ProxyJump host")
+    p_srv_up.add_argument("--password-hint", help="optional non-secret hint for password-auth server")
+    p_srv_up.add_argument("--remote-board-dir", help="remote board dir, e.g. ~/.research_board")
+    p_srv_up.add_argument("--work-dir", help="optional default working dir on server")
+    p_srv_up.add_argument("--disks", help="comma-separated disk paths to monitor, e.g. '/data,/home'")
+    p_srv_up.add_argument("--clear-mock", action="store_true", help="remove mock:true flag when switching to real server")
+    p_srv_up.set_defaults(func=cmd_server_upsert)
+
+    # secret (local-only gitignored password store for password-auth SSH)
+    p_sec = sub.add_parser("secret")
+    p_sec.add_argument("-s", "--server", required=True)
+    p_sec.add_argument("--password")
+    p_sec.add_argument("--clear", action="store_true")
+    p_sec.set_defaults(func=cmd_secret)
+
     # validate
     p_val = sub.add_parser("validate")
     p_val.add_argument("-p", "--project")
+    p_val.add_argument("--strict", action="store_true", help="exit 1 on style/length warnings too")
     p_val.set_defaults(func=cmd_validate)
 
     return parser

@@ -1,49 +1,43 @@
-# Research Board V2 — 本机 AI 极简填表规范
+# Research Board 协作说明
 
-看板根目录：本文件所在目录（CLI：`python3 board.py`）。
+> 适用于所有科研 / 工程 / 写作项目。读写看板数据前先快速扫一眼本页，保持**高信噪比**与**安全写盘**即可。
+> 看板根目录：本文件所在目录（CLI：`python3 board.py`）。
 
-## 1. 每个项目仅「2 必选 + 1 按需」文件
-目录：`data/<project_id>/`（先在 `config/projects.json` 登记 `id`、`name`、`servers`、`archived`）：
-1. **`project.json`（必选，~40 行核心快照）**：
-   ```json
-   {
-     "title": "项目显示名",
-     "goal": "1 句核心目标或评测口径",
-     "stage": "当前一步简述",
-     "updated_at": "2026-12-07 20:00",
-     "decisions": [{ "id": "d1", "title": "≤24字直问", "urgency": "now|normal", "context": "可选，≤30字核心事实", "options": [{"key":"1","label":"≤16字方案","recommended":true,"cost":"可选，≤12字代价"}], "status": "open" }],
-     "roadmap": [{ "title": "≤18字阶段名", "status": "done|active|todo", "steps": [{"text":"≤18字小步动作","status":"done|active|todo"}] }]
-   }
-   ```
-   - `decisions` 精炼红线：仅在真正需要人类拍板分叉时写入；`title` ≤24 字直问、`context` 可选且 ≤30 字（只写关键数字或现状，标题说清可留空）、`options` 给 2–3 项且单行表达（`label` ≤16 字、`cost` 可选 ≤12 字，如 `约 2.5h · 零改动` / `0 算力`）。
-   - `roadmap` 精炼红线：**3–6 个大阶段**，阶段名与每条小步均 ≤18 字直说动作；仅当前阶段（`active`）展开 **2–5 个关键小步**，已完成（`done`）可保留历史小步供点击回看，未开始（`todo`）留 1 行方向；**禁止**在路线里写实时 GPU/显存/tmux/耗时和 `d1`/`d2` 编号，也不写冗长 `note`。
-2. **`timeline.jsonl`（必选，纯末尾追加）**：每行 1 条 `{"ts":"2026-12-07 20:00","text":"1句简明进展或实测结论"}`（`by`/`tags` 可省略；网页仅单行展示时间 + 事件，长事件自动折行）。读历史只读最后 15 行（`tail -n 15`），不读 `archive/`；通过 `board.py timeline add` 写入超过 120 条时自动静默归档最老记录（保留热文件 100 条、永不删数据）。
-3. **`records.json`（按需，无实验记录可不建）**：存在且非空时网页自动显示「实验记录」Tab，表格固定为极简 4 列「`时间` ｜ `实验` ｜ `标签` ｜ `备注`」，全部详细指标收进抽屉与并排对比：
-   - 顶层：`tab_label`（如 `"实验记录"`）、`rows[]`。
-   - 每条 `row`：`id`、可选 `run_id`（与远端已完成记录对账消「待入表」）、`date`（`"YYYY-MM-DD HH:MM"`）、`name`（简短实验名）、`note`（1 句简明结论，≤24 字，用户在网页可改）、`metrics:{}`（自由键值对，记录本次实验全部指标如分数/loss/KL/显存/耗时等，展现在抽屉和并排对比）、`params:{}`（关键参数）、`command`、`server`、`log_path`、可选 `pinned:true`。
-   - **标签约定**：`tag` 默认留空不填，完全留给用户在网页端自行输入关键词与选色。
+## 一、5 条硬边界（关系到程序正确性与安全）
+1. **统一通过 `board.py` 写盘，改完跑 `python3 board.py validate`**（自带文件锁、原子替换和自动归档，勿直接手改 JSON）。
+2. **密码与密钥分治**：受 Git 追踪的 `config/servers.json` **严禁**出现明文密码或私钥；若服务器只能密码登录，用 `board.py secret -s <sid> --password "..."` 存到已忽略 Git 的 `config/.servers.secrets.json`（`chmod 600`）。
+3. **实验记录联动与分工**：补录时 `run_id` 必须与远端原样一致（看板靠它自动消掉「待入表」）；`tag` 留空，由用户在网页端自行打标。
+4. **远端跑卡习惯**：启动前先核对空卡与剩余磁盘（≤50G 先提醒用户）；在 `tmux` 里直接运行 `python3 <远端看板目录>/run_track.py -p <pid> --name <短语义名> -- <命令>`（非交互 SSH 不要依赖 `rt` 别名；除非用户说只跑不记，默认记录）。
+5. **异常处理边界**：遇到报错、OOM 或意外掉点先向用户汇报并给建议，不擅自改代码或重跑。
 
-## 2. 更新时机（仅 4 个节点，日常排错不刷屏）
-1. **完成一小步**：更新 `project.json` 的 `stage`/`roadmap` + 追加 1 条 `timeline.jsonl`。
-2. **收完关键实验或产出**：按需更新 `records.json`（`tag` 留空由用户在网页手打，指标放 `metrics`）+ 追加 1 条时间线。
-3. **需人类拍板**：写入 `project.json` 的 `decisions`（`now`=红色紧急，`normal`=普通）；拍板后改为 `resolved` 并记 `chosen`/`resolution_note`。
-4. **对话收尾前**：核对 `stage` 与 `updated_at`，确保无遗漏待决定。
+## 二、写作与协作原则（放手判断，保持精炼）
+- **何时更新看板**：只在有实质进展时更新——启停/收完实验、推进路线阶段或小步、遇到需要用户拍板的分叉、阶段性收尾；日常问答和小修改不刷屏。
+- **接入新项目 / 新服务器**：缺信息先问用户，不猜；用 `board.py init` 登记隐式背景字段（`local_repo` / `remote_repo` / `env` / `data_paths` / `docs` / `servers`，网页不显示，专供「复制上下文」给新会话）。新服务器优先帮用户配 SSH 免密公钥（看板才能自动无交互探卡），用 `board.py server upsert` 登记，远端项目根目录写一行 `.board_project`（内容 `<pid>`），再用 `run_track.py --deploy-server <sid>` 部署。
+- **补录实验**：结合 `log_path` 和项目自带的评测输出（eval JSON / CSV / summary 等）一起看；`date` 填服务器结束时间（`YYYY-MM-DD HH:MM`，无远端时间时用当前时间），`duration` 填实验从开始到结束（无论正常结束或报错）的运行耗时（统一用紧凑 `dhm`，如 `1d2h15m`、`1h27m`、`11m`、`0m`）；`name` 起一眼看懂的中文短名，`note` 简明写核心结论（尽量带相对置顶基线的变化）；`metrics` 和 `params` 自主筛选并抓全真正有价值的信号，过滤无意义的框架默认噪音，若项目已有同类或置顶实验尽量沿用已有的字段名和口径以便横向对比（有新指标/新变量按需补充）。失败实验只录有信息量的（如显存上限、配置缺陷），手误或环境抖动记时间线或忽略即可。
+- **待你决定**：遇到需要用户拍板的重要节点（占卡排优先级、改动评测口径、方法/路线分叉、删改重要数据或权重）时写入 `decisions`；卡住主线或急需拍板才标 `urgency:"now"`，给出简明背景和 2–3 个带代价对比的方案（标一个推荐）。
+- **路线与时间线**：`roadmap` 保持清晰的大阶段（仅当前 `active` 阶段展开具体可验收小步，不塞实时 GPU/显存/tmux/耗时或内部编号），做完顺手勾掉或切阶段；`timeline.jsonl` 只记里程碑（一句话带关键数字，翻历史看末尾几十条即可，不必读 `archive/`）。
+- **纯写作 / 调研项目**：不绑 `servers`，默认不建 `records.json`（网页会自动隐藏实验表）；确需追踪稿件或产物批次时，按需 `record upsert --tab-label "产物记录"`。
 
-## 3. `board.py` 常用命令（自带文件锁与原子写盘）
+## 三、JSON 示例 & `board.py` 速查
+```json
+// /tmp/row.json（字段按项目灵活增减，tag 留空）
+{"id":"s1-kl02","run_id":"20261207_0815_s1_kl02_full","date":"2026-12-07 09:42","duration":"1h27m","name":"S1 KL=0.2 正式版","note":"DCD 74.8% (+6.6%)，KL 稳降 0.42。","metrics":{"DCD 得分":"74.8% (+6.6)","KL":"0.42","显存":"9.8G"},"params":{"model":"Qwen2.5-7B","dataset":"dev40","kl":"0.2","lr":"2e-5","seed":"42","dtype":"bf16","git":"a1b2c3d"},"server":"gpu-a800","command":"bash run_s1.sh --kl 0.2 --seed 42","log_path":"/data/me/research_board/sdft-paper/logs/20261207_0815_s1_kl02_full.log"}
+// /tmp/dec.json
+{"id":"d3","title":"下一组消融先测 KL 还是输入格式？","urgency":"now","context":"smoke KL 降至 0.42，A800 有 2 张空卡。","options":[{"key":"1","label":"先跑 KL 消融 (0.1/0.2/0.5)","recommended":true,"cost":"约 2.5h · 零改动"},{"key":"2","label":"先跑输入格式消融 (仅文章)","recommended":false,"cost":"约 3h · 改脚本"}]}
+// /tmp/roadmap.json
+[{"title":"S1-1 移植代码与单测","status":"done"},{"title":"S1-2 dev40 全量训练与评测","status":"active","steps":[{"text":"启动 dev40 全量训练","status":"done"},{"text":"完成 40 篇评测打分","status":"active"},{"text":"核对结果决定是否入主表","status":"todo"}]},{"title":"S1-3 消融实验与论文出表","status":"todo"}]
+```
 ```bash
-python3 board.py timeline add -p <pid> --text "完成单测 19/19"
-python3 board.py stage -p <pid> --stage "S1-3 · 全量训练"
-python3 board.py decision add -p <pid> --json '{"id":"d1","title":"...","urgency":"now","options":[...]}'
-python3 board.py decision resolve -p <pid> --id d1 --chosen "1" --note "采用方案1"
-python3 board.py roadmap step -p <pid> --stage-index 2 --step-index 1 --status done --note "完成"
+python3 board.py init -p <pid> --name "..." --goal "..." --servers "gpu-3090" --local-repo "..." --remote-repo '{"gpu-3090":"..."}' --env "conda activate ..." --data-paths '{"dataset":"...","model":"..."}'
+python3 board.py server upsert -s <sid> --name "RTX 3090" --host 10.x.x.x --port 22 --user me --auth key --key-path ~/.ssh/id_ed25519 --remote-board-dir ~/.research_board --disks "/data,/home"
+python3 run_track.py --deploy-server <sid>          # 自动读取端口/密钥/跳板机一键部署
+python3 board.py secret -s <sid> --password "..."   # 仅写 gitignored config/.servers.secrets.json (600)
+python3 board.py stage -p <pid> --stage "..." --env "..." --data-paths "..." --docs "..."
+python3 board.py roadmap set -p <pid> --file /tmp/roadmap.json
+python3 board.py roadmap step -p <pid> --stage-index 1 --step-index 0 --status done
+python3 board.py decision add -p <pid> --file /tmp/dec.json
+python3 board.py decision resolve -p <pid> --id d3 --chosen "1" --note "先跑 KL 消融"
 python3 board.py record upsert -p <pid> --file /tmp/row.json
-python3 board.py archive -p <pid> --keep-timeline 100 --keep-resolved 15
+python3 board.py timeline add -p <pid> --text "..."
 python3 board.py validate
 ```
-
-## 4. 服务器 SSH 连接登记（`config/servers.json`）
-首次连上新服务器并配好公钥免密后，可在 `config/servers.json` 对应服务器下写入 `ssh` 对象（网页 `SSH` 按钮会自动生成可直接交给任意 AI 会话连接的 JSON）：
-```json
-"ssh": { "host": "10.x.x.x", "port": 22, "user": "username", "auth": "key", "key_path": "~/.ssh/id_ed25519", "proxy_jump": "" }
-```
-- **安全铁律**：`key_path` 只填本机密钥文件路径，严禁写入私钥正文或明文密码；仅密码登录的机器将 `auth` 设为 `"password"`（可选加 `password_hint` 提示存放位置，不写密码明文）。

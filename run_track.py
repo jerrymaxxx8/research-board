@@ -2,11 +2,12 @@
 """Zero-dependency remote experiment run tracker (100% Python 3.8+ stdlib).
 
 Usage on server (recommended alias: rt='python3 <dir>/run_track.py'):
-    rt python train.py --lr 1e-4
-    rt -t smoke python eval.py
-    rt -p cs336 -t formal -- bash run_s1.sh
+    rt --name s1_kl02 python train.py --kl 0.2
+    rt -p sdft-paper --name dev40_smoke -t smoke -- python eval.py
+    rt -p cs336-r1 --name fsdp2_sft -- bash run_s1.sh
 
 Deploy to a remote server from Mac:
+    python3 run_track.py --deploy-server <server_id>
     python3 run_track.py --deploy <ssh_host> <remote_board_dir>
 """
 from __future__ import annotations
@@ -160,35 +161,105 @@ def _extract_clean_error_tail(log_path: str, max_lines: int = 15) -> List[str]:
 
 
 def _format_duration(seconds: float) -> str:
-    sec = int(max(0, round(seconds)))
-    mins, s = divmod(sec, 60)
-    hrs, m = divmod(mins, 60)
+    """Format elapsed seconds strictly as compact dhm (e.g. '1d2h15m', '1h27m', '11m', '0m')."""
+    total_mins = int(max(0.0, float(seconds)) // 60)
+    days, rem = divmod(total_mins, 1440)
+    hrs, mins = divmod(rem, 60)
+    parts: List[str] = []
+    if days > 0:
+        parts.append("{}d".format(days))
     if hrs > 0:
-        return "{}h {}m {}s".format(hrs, m, s)
-    if m > 0:
-        return "{}m {}s".format(m, s)
-    return "{}s".format(s)
+        parts.append("{}h".format(hrs))
+    if mins > 0 or not parts:
+        parts.append("{}m".format(mins))
+    return "".join(parts)
+
+
+def _build_deploy_cmds(
+    server_cfg: Dict[str, Any], remote_dir: Optional[str] = None
+) -> Tuple[List[str], List[str], str, str]:
+    """Build (ssh_mkdir_cmd, scp_cmd, target_label, remote_dir) supporting alias, port, key, and jump host."""
+    src = os.path.abspath(__file__)
+    rdir = (remote_dir or server_cfg.get("remote_board_dir") or "~/.research_board").strip().rstrip("/") or "~/.research_board"
+    if rdir == "~":
+        mkdir_target = '"$HOME"'
+    elif rdir.startswith("~/"):
+        mkdir_target = '"$HOME/' + rdir[2:].replace('"', '\\"') + '"'
+    else:
+        mkdir_target = shlex.quote(rdir)
+
+    ssh_host = str(server_cfg.get("ssh_host") or "").strip()
+    ssh_cfg = server_cfg.get("ssh") if isinstance(server_cfg.get("ssh"), dict) else {}
+    ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
+    scp_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
+
+    if ssh_host:
+        target = ssh_host
+    else:
+        host = str(ssh_cfg.get("host") or "").strip()
+        if not host:
+            raise ValueError("server missing ssh_host and ssh.host")
+        user = str(ssh_cfg.get("user") or "").strip()
+        port = ssh_cfg.get("port")
+        key_path = str(ssh_cfg.get("key_path") or "").strip()
+        proxy_jump = str(ssh_cfg.get("proxy_jump") or "").strip()
+        if proxy_jump:
+            ssh_opts += ["-J", proxy_jump]
+            scp_opts += ["-J", proxy_jump]
+        if key_path:
+            kp = os.path.expanduser(key_path)
+            ssh_opts += ["-i", kp]
+            scp_opts += ["-i", kp]
+        if port is not None and str(port).strip().isdigit():
+            pstr = str(int(str(port).strip()))
+            ssh_opts += ["-p", pstr]
+            scp_opts += ["-P", pstr]
+        target = "{}@{}".format(user, host) if user else host
+
+    dst = "{}:{}/run_track.py".format(target, rdir)
+    ssh_cmd = ["ssh"] + ssh_opts + [target, "mkdir -p {}".format(mkdir_target)]
+    scp_cmd = ["scp"] + scp_opts + [src, dst]
+    return ssh_cmd, scp_cmd, target, rdir
+
+
+def _run_deploy(ssh_cmd: List[str], scp_cmd: List[str], target: str, rdir: str) -> int:
+    mk = subprocess.run(ssh_cmd, text=True)
+    if mk.returncode != 0:
+        print("ERROR: failed to create remote dir on {}".format(target), file=sys.stderr)
+        return mk.returncode
+    cp = subprocess.run(scp_cmd, text=True)
+    if cp.returncode == 0:
+        print("OK deployed run_track.py -> {}:{}/run_track.py".format(target, rdir))
+        print("Run on server via: python3 {}/run_track.py -p <pid> --name <exp_name> -- <command>".format(rdir))
+    return cp.returncode
 
 
 def _deploy_to_server(ssh_host: str, remote_dir: str) -> int:
-    src = os.path.abspath(__file__)
-    if remote_dir.startswith("~/"):
-        mkdir_target = '"$HOME/' + remote_dir[2:].replace('"', '\\"') + '"'
-    else:
-        mkdir_target = shlex.quote(remote_dir)
-    mk = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_host, "mkdir -p {}".format(mkdir_target)],
-        text=True,
-    )
-    if mk.returncode != 0:
-        print("ERROR: failed to create remote dir on {}".format(ssh_host), file=sys.stderr)
-        return mk.returncode
-    dst = "{}:{}/run_track.py".format(ssh_host, remote_dir.rstrip("/"))
-    cp = subprocess.run(["scp", "-o", "BatchMode=yes", src, dst], text=True)
-    if cp.returncode == 0:
-        print("OK deployed run_track.py -> {}".format(dst))
-        print("Tip: you can run on server via: python3 {}/run_track.py <command>".format(remote_dir.rstrip("/")))
-    return cp.returncode
+    ssh_cmd, scp_cmd, target, rdir = _build_deploy_cmds({"ssh_host": ssh_host}, remote_dir)
+    return _run_deploy(ssh_cmd, scp_cmd, target, rdir)
+
+
+def _deploy_by_server_id(server_id: str) -> int:
+    base = os.path.dirname(os.path.abspath(__file__))
+    cfg_path = os.path.join(base, "config", "servers.json")
+    if not os.path.isfile(cfg_path):
+        print("ERROR: config/servers.json not found next to run_track.py", file=sys.stderr)
+        return 1
+    with open(cfg_path, "r", encoding="utf-8") as fh:
+        doc = json.load(fh)
+    srv = next((s for s in doc.get("servers", []) if isinstance(s, dict) and s.get("id") == server_id), None)
+    if not srv:
+        print("ERROR: server_id '{}' not found in config/servers.json".format(server_id), file=sys.stderr)
+        return 1
+    if srv.get("mock"):
+        print("ERROR: server '{}' still has mock=true; switch to real server config first".format(server_id), file=sys.stderr)
+        return 1
+    try:
+        ssh_cmd, scp_cmd, target, rdir = _build_deploy_cmds(srv)
+    except ValueError as exc:
+        print("ERROR: {}".format(exc), file=sys.stderr)
+        return 1
+    return _run_deploy(ssh_cmd, scp_cmd, target, rdir)
 
 
 def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
@@ -203,6 +274,7 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
         "name": None,
         "dry_run": False,
         "deploy": None,
+        "deploy_server": None,
     }
     i = 0
     n = len(argv)
@@ -213,6 +285,9 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
         if tok in ("-h", "--help"):
             print(__doc__)
             sys.exit(0)
+        if tok == "--deploy-server" and i + 1 < n:
+            opts["deploy_server"] = argv[i + 1]
+            return opts, []
         if tok == "--deploy" and i + 2 < n:
             opts["deploy"] = (argv[i + 1], argv[i + 2])
             return opts, []
@@ -255,6 +330,9 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
 
 def main() -> int:
     opts, cmd = _parse_leading_args(sys.argv[1:])
+
+    if opts["deploy_server"]:
+        return _deploy_by_server_id(opts["deploy_server"])
 
     if opts["deploy"]:
         host, rdir = opts["deploy"]

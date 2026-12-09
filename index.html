@@ -122,9 +122,15 @@
   .sb-item.active .sb-nav-ico { color: var(--ink); }
 
   .sb-section {
-    padding: 10px 14px 5px; font-size: 11px; font-weight: 600; color: var(--ink-3);
-    letter-spacing: 0.04em;
+    padding: 10px 12px 5px 14px; font-size: 11px; font-weight: 600; color: var(--ink-3);
+    letter-spacing: 0.04em; display: flex; align-items: center; justify-content: space-between; gap: 6px;
   }
+  .sb-add-btn {
+    padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 500;
+    color: var(--ink-3); border: 1px solid transparent; letter-spacing: 0;
+    transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .sb-add-btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--border); color: var(--ink); }
   .sb-list { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
   .sb-row {
     position: relative; display: flex; align-items: center; gap: 8px;
@@ -783,10 +789,16 @@
   table.rec-table tbody tr:last-child td { border-bottom: none; }
   .rec-chk-cell { width: 30px; text-align: center; padding-right: 4px !important; }
   .rec-pin-cell { width: 30px; text-align: center; padding-left: 2px !important; padding-right: 6px !important; }
-  .rec-date-cell { width: 108px; white-space: nowrap; font-size: 12px; color: var(--ink-3); padding-right: 16px !important; }
+  .rec-date-cell { width: 1%; white-space: nowrap; font-size: 12px; color: var(--ink-3); padding-right: 16px !important; }
+  .rec-dur {
+    display: inline-block; margin-left: 7px; padding: 0 5px; border-radius: 4px;
+    font-size: 11px; line-height: 1.5; color: var(--ink-3);
+    background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border-soft);
+  }
   .rec-name-cell { font-weight: 600; color: var(--ink); white-space: nowrap; }
   .rec-tag-cell { width: 170px; cursor: text; }
   .rec-note-cell { color: var(--ink-2); cursor: text; min-width: 180px; }
+  .rec-act-cell { width: 86px; text-align: right; white-space: nowrap; padding-left: 6px !important; }
   .rec-edit-hit {
     display: inline-flex; align-items: center; min-height: 24px; width: 100%;
     padding: 2px 6px; margin: -2px -6px; border-radius: 5px; border: 1px solid transparent;
@@ -831,8 +843,8 @@
 
   /* Timeline (edge-to-edge rows; in-place emerald pin highlight without reordering) */
   .tl-item {
-    display: grid; grid-template-columns: 24px max-content minmax(0, 1fr); gap: 14px; align-items: start;
-    padding: 9px 14px; border-bottom: 1px solid var(--border-soft);
+    display: grid; grid-template-columns: 20px 24px max-content minmax(0, 1fr) auto; gap: 10px; align-items: center;
+    padding: 8px 14px; border-bottom: 1px solid var(--border-soft);
   }
   .tl-item:hover { background: var(--panel-2); }
   .tl-item:last-child { border-bottom: none; }
@@ -844,8 +856,10 @@
   .tl-item.pinned:hover { background: rgba(52, 211, 153, 0.165); }
   .tl-item.tl-hl { background: rgba(52, 211, 153, 0.18); }
   .tl-item:hover .rec-pin-btn { opacity: 0.72; pointer-events: auto; }
-  .tl-left { font-size: 12px; color: var(--ink-3); white-space: nowrap; min-width: 88px; padding-top: 2px; }
+  .tl-chk-cell { display: inline-flex; align-items: center; justify-content: center; }
+  .tl-left { font-size: 12px; color: var(--ink-3); white-space: nowrap; min-width: 88px; padding-right: 4px; }
   .tl-text { font-size: 13.5px; color: var(--ink); line-height: 1.5; word-break: break-word; }
+  .tl-act { display: inline-flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 
   /* Right Drawer */
   .backdrop {
@@ -888,6 +902,7 @@
     border: 1px solid var(--border); border-radius: 11px;
     display: flex; flex-direction: column; overflow: hidden;
   }
+  .modal-diff { width: min(1140px, 95vw); }
   .modal-sm { width: min(420px, 92vw); }
   .modal-search { width: min(680px, 94vw); max-height: 80vh; }
   .search-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 9px; }
@@ -1055,6 +1070,7 @@
     rmStageOpen: {},                      // { "pid:sidx": bool } for done stages
     projSrvCollapsed: {},                 // { "pid:sid": bool }
     selectedRecordIds: {},                // { pid: [id, ...] }
+    selectedTlKeys: {},                   // { pid: [selKey, ...] }
     recLimit: {},                         // { pid: number }
     recTagEdit: null,                     // { pid, rowId, text, level }
     recNoteEdit: null,                    // { pid, rowId, text }
@@ -1447,6 +1463,61 @@
     return "—";
   }
 
+  function formatDurationDHM(val) {
+    if (val == null || val === "") return "";
+    let totalSec = null;
+    if (typeof val === "number" && Number.isFinite(val)) {
+      totalSec = Math.max(0, val);
+    } else {
+      const s = String(val).trim();
+      if (!s) return "";
+      const m = s.match(/^(?:(\d+)\s*d)?\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?$/i);
+      if (m && (m[1] || m[2] || m[3] || m[4])) {
+        totalSec = (Number(m[1] || 0) * 86400) + (Number(m[2] || 0) * 3600) + (Number(m[3] || 0) * 60) + Number(m[4] || 0);
+      } else {
+        return s;
+      }
+    }
+    const totalMins = Math.floor(totalSec / 60);
+    const days = Math.floor(totalMins / 1440);
+    const rem = totalMins % 1440;
+    const hrs = Math.floor(rem / 60);
+    const mins = rem % 60;
+    const parts = [];
+    if (days > 0) parts.push(`${days}d`);
+    if (hrs > 0) parts.push(`${hrs}h`);
+    if (mins > 0 || parts.length === 0) parts.push(`${mins}m`);
+    return parts.join("");
+  }
+
+  function getRecordDuration(row) {
+    if (!row) return "";
+    if (row.duration != null && String(row.duration).trim() !== "") return formatDurationDHM(row.duration);
+    if (row.duration_sec != null && row.duration_sec !== "") return formatDurationDHM(Number(row.duration_sec));
+    const m = row.metrics || {};
+    const raw = m["耗时"] || m["运行时间"] || m["duration"];
+    return raw ? formatDurationDHM(raw) : "";
+  }
+
+  function getRecordSortKey(row) {
+    if (!row) return "";
+    const d = String(row.date || row.ts || "").trim();
+    let m = d.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    if (m) return `${m[1]} ${m[2]}`;
+    const rid = String(row.run_id || "").trim();
+    m = rid.match(/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(?:\d{2})?(?:_|$)/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+    m = d.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return `${m[1]} 00:00`;
+    m = rid.match(/^(\d{4})(\d{2})(\d{2})_/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]} 00:00`;
+    return "";
+  }
+
+  function sortRecordsDesc(rows) {
+    return (rows || []).slice().sort((a, b) => getRecordSortKey(b).localeCompare(getRecordSortKey(a)));
+  }
+
   function getRecordMetrics(row, rec) {
     if (!row) return {};
     if (row.metrics && typeof row.metrics === "object" && !Array.isArray(row.metrics)) {
@@ -1583,7 +1654,10 @@
             <span class="sb-nav-ico">${UI_ICONS.home}</span><span>全局总览</span>
           </button>
         </div>
-        <div class="sb-section">活跃项目 (${activeProjects.length})</div>
+        <div class="sb-section">
+          <span>活跃项目 (${activeProjects.length})</span>
+          <button type="button" class="sb-add-btn" data-copy-onboard title="复制「接入新项目 / 新服务器」的 AI 引导指令">+ 接入</button>
+        </div>
         <div class="sb-list">${activeRows || `<div class="empty-calm">暂无活跃项目</div>`}</div>
         ${archivedProjects.length > 0 ? `
           <div class="sb-archived">
@@ -1941,7 +2015,8 @@
     out.auth = auth;
     if (auth === "key" && keyPath) out.key_path = keyPath;
     if (auth === "password") {
-      out.password = "<请手动补充>";
+      const pwd = String(ssh.password || "");
+      out.password = pwd || "<请手动补充>";
       if (passwordHint) out.password_hint = passwordHint;
     }
     if (proxyJump) out.proxy_jump = proxyJump;
@@ -2031,7 +2106,7 @@
           ownerTxt = "占用";
           ownerTip = g.owner_label ? `占用（${g.owner_label}）` : "占用";
         }
-        const elapsedTxt = st === "idle" ? "0m" : (g.owner_elapsed || "0m");
+        const elapsedTxt = st === "idle" ? "0m" : (formatDurationDHM(g.owner_elapsed) || "0m");
         const navTarget = ((st === "mine" || st === "err") && g.project_id)
           ? g.project_id
           : (hasErr ? gErrs[0].proj.id : null);
@@ -2065,7 +2140,7 @@
           const { proj, run } = firstErr;
           const exp = run.exp_label || run.run_id;
           const reason = run.error_summary || run.live_warning || "运行异常退出";
-          const errDur = run.duration || elapsedTxt;
+          const errDur = formatDurationDHM(run.duration != null ? run.duration : run.duration_sec) || elapsedTxt;
           secondRowHtml = `
             <div class="gpu-card-err" data-nav-project="${esc(proj.id)}" title="${esc(proj.name)} · ${esc(exp)} · ${esc(reason)}">
               <span class="gpu-dot err"></span>
@@ -2233,35 +2308,182 @@
     return out;
   }
 
+  function getBoardCliPaths() {
+    const settings = (state.local && state.local.settings) || {};
+    const boardRoot = String(settings.board_root || "").replace(/\/+$/, "");
+    const cliCmd = boardRoot ? `python3 "${boardRoot}/board.py"` : "python3 board.py";
+    const guidePath = settings.guide_path || (boardRoot ? `${boardRoot}/AGENT_GUIDE.md` : "AGENT_GUIDE.md");
+    return { boardRoot, cliCmd, guidePath };
+  }
+
+  function getServerSshQuickInfo(sid) {
+    if (!sid) return null;
+    const allSrvs = (state.local && state.local.servers) || [];
+    const srvCfg = allSrvs.find(s => s.id === sid) || null;
+    const live = (state.remote && state.remote.servers && state.remote.servers[sid]) || null;
+    const name = (srvCfg && srvCfg.name) || sid;
+    const payload = srvCfg ? buildServerSshPayload(srvCfg, live) : null;
+    const sshCmd = (payload && payload.ssh_cmd) || (live && live.ssh_host ? `ssh ${live.ssh_host}` : "");
+    const authNote = payload && payload.auth === "password"
+      ? `密码登录${payload.password_hint ? "（" + payload.password_hint + "）" : ""}`
+      : "";
+    return {
+      id: sid,
+      name,
+      sshCmd,
+      authNote,
+      remoteBoardDir: (payload && payload.remote_board_dir) || "",
+      workDir: (payload && payload.work_dir) || "",
+    };
+  }
+
+  function formatFlexFieldValue(val, serverIdFilter) {
+    if (!val) return "";
+    if (typeof val === "string") return val.trim();
+    if (Array.isArray(val)) return val.map(x => String(x || "").trim()).filter(Boolean).join(" ｜ ");
+    if (typeof val === "object") {
+      if (serverIdFilter && val[serverIdFilter]) return `${serverIdFilter}: ${val[serverIdFilter]}`;
+      return Object.entries(val).filter(([k, v]) => k && v).map(([k, v]) => `${k}: ${v}`).join(" ｜ ");
+    }
+    return String(val);
+  }
+
+  function formatProjectMetaLines(proj, serverIdFilter) {
+    const lines = [];
+    if (!proj) return lines;
+    if (proj.local_repo) lines.push(`- 本地目录：${proj.local_repo}`);
+    const rr = formatFlexFieldValue(proj.remote_repo, serverIdFilter);
+    if (rr) lines.push(`- 远端目录：${rr}`);
+    const envTxt = formatFlexFieldValue(proj.env, serverIdFilter);
+    if (envTxt) lines.push(`- 运行环境：${envTxt}`);
+    const dpTxt = formatFlexFieldValue(proj.data_paths, null);
+    if (dpTxt) lines.push(`- 数据与模型路径：${dpTxt}`);
+    const docTxt = formatFlexFieldValue(proj.docs, null);
+    if (docTxt) lines.push(`- 核心文档：${docTxt}`);
+    return lines;
+  }
+
+  function formatRecordOneLine(r, rec, withParams) {
+    const dt = getRecordDate(r);
+    const dur = getRecordDuration(r);
+    const title = getRecordName(r, rec);
+    const tagTxt = r.tag && r.tag.text ? ` [${r.tag.text}]` : "";
+    const mAll = Object.entries(getRecordMetrics(r, rec));
+    const mEntries = withParams ? mAll : mAll.slice(0, 5);
+    const mTxt = mEntries.length ? mEntries.map(([k, v]) => `${k} ${v}`).join("，") : "";
+    const pEntries = withParams ? Object.entries(r.params || {}) : [];
+    const pTxt = pEntries.length ? `参数(${pEntries.map(([k, v]) => `${k}=${v}`).join(", ")})` : "";
+    const noteTxt = r.note ? String(r.note).trim() : "";
+    const parts = [mTxt, pTxt, noteTxt].filter(Boolean).join(" — ");
+    const dtPart = dt !== "—" ? `${dt}${dur ? " (" + dur + ")" : ""} ` : (dur ? `(${dur}) ` : "");
+    return `${dtPart}${title}${tagTxt}${parts ? "：" + parts : ""}`;
+  }
+
+  function buildOnboardPrompt() {
+    const { guidePath, boardRoot } = getBoardCliPaths();
+    const existingSrvs = ((state.local && state.local.servers) || [])
+      .map(s => `${s.name} (\`${s.id}\`)`)
+      .join("、");
+    return [
+      "请帮我把当前项目（以及涉及的新服务器）接入本地 Research Board 看板。",
+      "",
+      "Research Board 是我本地的科研项目看板，用来统一追踪项目路线、远端 GPU 任务与日志、实验记录、待拍板决定和里程碑时间线。",
+      `- 看板根目录：\`${boardRoot || "research-board"}\``,
+      `- 协作说明与 CLI 用法（先读再操作）：\`${guidePath}\``,
+      existingSrvs ? `- 已登记服务器：${existingSrvs}` : "- 当前尚未登记服务器",
+      "",
+      "请先结合当前工作区代码/文档了解项目情况，信息不全的地方先问我再登记（不要猜）；参考 `AGENT_GUIDE.md` 完成项目/服务器接入、初始路线与自检即可。",
+    ].join("\n");
+  }
+
   function buildBackfillPrompt(pid, runs) {
     const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
     const proj = (pdata && pdata.project) || {};
-    const allSrvs = (state.local && state.local.servers) || [];
-    const guide = (state.local && state.local.settings && state.local.settings.guide_path) || "AGENT_GUIDE.md";
+    const rec = (pdata && pdata.records) || null;
+    const { cliCmd, guidePath } = getBoardCliPaths();
     const lines = [
-      `请帮我将以下远端已完成、尚未录入实验表的实验分析并补录到项目「${proj.title || pid}」(id: ${pid})：`,
+      `请帮我把项目「${proj.title || pid}」(id: ${pid}) 以下远端已完成的实验补录到看板：`,
+      ...formatProjectMetaLines(proj, null),
       "",
+      `### 待补录实验（${runs.length} 条）`,
     ];
     runs.forEach((r, idx) => {
-      const srvObj = allSrvs.find(s => s.id === r.server);
-      const srvName = (srvObj && srvObj.name) || r.server || "未知服务器";
-      const sshHost = r.ssh_host || (srvObj && srvObj.ssh_host) || "";
+      const info = getServerSshQuickInfo(r.server);
+      const srvName = (info && info.name) || r.server || "未知服务器";
+      const sshCmd = (info && info.sshCmd) || (r.ssh_host ? `ssh ${r.ssh_host}` : "");
       const exp = r.exp_label || r.run_id;
-      lines.push(`${idx + 1}. run_id: ${r.run_id}`);
-      lines.push(`   - 名称: ${exp}${r.run_type ? " (" + r.run_type + ")" : ""}`);
-      lines.push(`   - 服务器: ${srvName}${sshHost ? " (ssh: " + sshHost + ")" : ""}${r.gpus ? " | GPU: " + r.gpus : ""}${r.duration ? " | 耗时: " + r.duration : ""}`);
-      if (r.command) lines.push(`   - 命令: ${r.command}`);
-      if (r.log_path) lines.push(`   - 日志路径: ${r.log_path}`);
-      if (r.git_commit) lines.push(`   - git: ${r.git_commit}${r.git_dirty ? " (dirty)" : " (clean)"}`);
+      const endTs = String(r.finished_at || r.ended_at || "").slice(0, 16);
+      const durTxt = formatDurationDHM(r.duration != null ? r.duration : r.duration_sec);
+      const meta = [
+        srvName,
+        sshCmd ? `SSH: \`${sshCmd}\`` : "",
+        info && info.authNote ? info.authNote : "",
+        r.gpus ? `GPU ${r.gpus}` : "",
+        endTs ? `结束 ${endTs}` : "",
+        durTxt ? `耗时 ${durTxt}` : "",
+        r.tmux_session ? `tmux: \`${r.tmux_session}\`` : "",
+      ].filter(Boolean).join(" ｜ ");
+      lines.push(`${idx + 1}. ${exp}（run_id: \`${r.run_id}\`）`);
+      lines.push(`   - ${meta}`);
+      if (r.command) lines.push(`   - 命令：\`${r.command}\``);
+      if (r.log_path) lines.push(`   - 日志：\`${r.log_path}\``);
+      if (r.git_commit) lines.push(`   - git：${r.git_commit}${r.git_dirty ? " (dirty)" : " (clean)"}`);
     });
+
+    const allRecRows = sortRecordsDesc(rec && Array.isArray(rec.rows) ? rec.rows : []);
+    const pinnedRefs = allRecRows.filter(r => r.pinned).slice(0, 2);
+    const seenRefIds = new Set(pinnedRefs.map(r => r.id));
+    const recentRefs = allRecRows.filter(r => !seenRefIds.has(r.id)).slice(0, Math.max(0, 3 - pinnedRefs.length));
+    const refRows = pinnedRefs.map(r => ({ kind: "置顶", r })).concat(recentRefs.map(r => ({ kind: "最近", r })));
+    if (refRows.length) {
+      lines.push("", "### 本项目已有参考实验（便于对比涨跌，并尽量沿用同类指标/参数字段名）");
+      for (const { kind, r } of refRows) {
+        lines.push(`- [${kind}] ${formatRecordOneLine(r, rec, true)}`);
+      }
+    }
+
     lines.push(
       "",
-      "请按规范执行：",
-      "1. 读取上述远端日志提取关键指标与结论，核对关键参数；",
-      `2. 用 board.py record upsert -p ${pid} 录入 data/${pid}/records.json（务必保留 "run_id" 字段，看板刷新后将自动消除待入表提示）；`,
-      `3. 用 board.py timeline add -p ${pid} 补记一条简明时间线。`,
-      `（规范详见 ${guide}）`
+      `请查看对应日志和项目自带的评测输出，把真正有价值的指标与实验配置补录进看板（保持原 \`run_id\`、\`date\` 填服务器结束时间、\`duration\` 填 \`dhm\` 运行耗时如 \`1h27m\`、\`tag\` 留空）；有上面参考实验时尽量沿用类似的 \`metrics\` / \`params\` 字段名与口径，方便横向对照（有新指标或新变量可按需补充）。如有异常或意外掉点先跟我说，别擅自改代码或重跑。`,
+      `写入方式参考 \`${guidePath}\`（CLI：\`${cliCmd}\`）。`
     );
+    return lines.join("\n");
+  }
+
+  function buildFailureDebugPrompt(pid, run) {
+    const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
+    const proj = (pdata && pdata.project) || {};
+    const { guidePath } = getBoardCliPaths();
+    const info = getServerSshQuickInfo(run.server);
+    const srvName = (info && info.name) || run.server || "远端";
+    const sshCmd = (info && info.sshCmd) || (run.ssh_host ? `ssh ${run.ssh_host}` : "");
+    const exp = run.exp_label || run.run_id;
+    const reason = run.error_summary || run.live_warning || "运行异常退出";
+    const endTs = String(run.finished_at || run.ended_at || "").slice(0, 16);
+    const durTxt = formatDurationDHM(run.duration != null ? run.duration : run.duration_sec);
+    const meta = [
+      srvName,
+      sshCmd ? `SSH: \`${sshCmd}\`` : "",
+      info && info.authNote ? info.authNote : "",
+      run.gpus ? `GPU ${run.gpus}` : "",
+      endTs ? `结束 ${endTs}` : "",
+      durTxt ? `耗时 ${durTxt}` : "",
+      run.exit_code != null ? `exit_code=${run.exit_code}` : "",
+      run.tmux_session ? `tmux: \`${run.tmux_session}\`` : "",
+    ].filter(Boolean).join(" ｜ ");
+    const lines = [
+      `请帮我看看项目「${proj.title || pid}」(id: ${pid}) 这条远端异常/失败任务的原因：`,
+      `- 任务：${exp}（run_id: \`${run.run_id}\`）`,
+      `- 报错摘要：${reason}`,
+      `- 运行信息：${meta}`,
+      ...[
+        run.command ? `- 命令：\`${run.command}\`` : "",
+        run.log_path ? `- 日志：\`${run.log_path}\`` : "",
+      ].filter(Boolean),
+      ...formatProjectMetaLines(proj, run.server || null),
+      "",
+      `请直接看日志和相关代码定位原因并给我处理建议，先别擅自改代码或重跑。需要记录看板时参考 \`${guidePath}\`。`,
+    ];
     return lines.join("\n");
   }
 
@@ -2305,7 +2527,7 @@
                 <span class="pgpu-who-txt" style="color:var(--ink);font-weight:600;">${esc(exp)}</span>
               </div>
               <div class="pgpu-right mono">
-                ${r.duration ? `<span>${esc(r.duration)}</span>` : ""}
+                ${formatDurationDHM(r.duration != null ? r.duration : r.duration_sec) ? `<span>${esc(formatDurationDHM(r.duration != null ? r.duration : r.duration_sec))}</span>` : ""}
                 ${tmuxCmd ? `<button class="btn btn-sm mono" data-copy-text="${esc(tmuxCmd)}" data-copy-label="已复制：${esc(tmuxCmd)}" title="复制 ${esc(tmuxCmd)}">tmux: ${esc(r.tmux_session)}</button>` : ""}
                 <button class="btn btn-sm btn-blue" data-copy-backfill-one="${esc(r.run_id)}" data-pid="${esc(pid)}" title="复制给本机 AI 自动读日志提指标并录入实验表">复制补录</button>
                 <button class="btn btn-sm" data-dismiss-done="${esc(r.run_id)}" title="忽略此条（不删远端日志）">忽略</button>
@@ -2378,10 +2600,11 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span class="pill red">${stText}</span>
                 <strong class="mono">${esc(exp)}</strong>
-                <span class="box-meta mono">${srvLbl ? esc(srvLbl) + " · " : ""}${r.gpus ? "GPU " + esc(r.gpus) : ""}${r.duration ? " · 耗时 " + esc(r.duration) : ""}</span>
+                <span class="box-meta mono">${srvLbl ? esc(srvLbl) + " · " : ""}${r.gpus ? "GPU " + esc(r.gpus) : ""}${formatDurationDHM(r.duration != null ? r.duration : r.duration_sec) ? " · 耗时 " + esc(formatDurationDHM(r.duration != null ? r.duration : r.duration_sec)) : ""}</span>
               </div>
               <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
                 ${tmuxCmd ? `<button class="btn btn-sm mono" data-copy-text="${esc(tmuxCmd)}" data-copy-label="已复制：${esc(tmuxCmd)}" title="复制 ${esc(tmuxCmd)}">tmux: ${esc(r.tmux_session)}</button>` : ""}
+                <button class="btn btn-sm" data-copy-fail-debug="${esc(r.run_id)}" data-pid="${esc(pid)}" title="复制失败上下文与日志路径给 AI 排查崩因">复制排错</button>
                 <button class="btn btn-sm" data-ack-run="${esc(r.run_id)}" title="从看板清除此异常提醒（不删除远端日志与实验记录）">清除</button>
               </div>
             </div>
@@ -2485,7 +2708,7 @@
                   <div class="pgpu-err-left">
                     <span class="pill purple">缓存异常</span>
                     <strong class="mono" style="color:var(--ink);white-space:nowrap;">${esc(rexp)}</strong>
-                    ${r.duration ? `<span class="box-meta mono" style="white-space:nowrap;">耗时 ${esc(r.duration)}</span>` : ""}
+                    ${formatDurationDHM(r.duration != null ? r.duration : r.duration_sec) ? `<span class="box-meta mono" style="white-space:nowrap;">耗时 ${esc(formatDurationDHM(r.duration != null ? r.duration : r.duration_sec))}</span>` : ""}
                     <span class="pgpu-err-reason" title="${esc(reason)}">${esc(reason)}</span>
                   </div>
                 </div>
@@ -2504,7 +2727,7 @@
                   <span class="pgpu-util">${g.util_pct}%</span>
                   <div class="pgpu-who">${whoHtml}</div>
                   <div class="pgpu-right mono">
-                    ${(isSelfRunning || isSelfLiveErr) && g.owner_elapsed ? `<span>${esc(g.owner_elapsed)}</span>` : ""}
+                    ${(isSelfRunning || isSelfLiveErr) && formatDurationDHM(g.owner_elapsed) ? `<span>${esc(formatDurationDHM(g.owner_elapsed))}</span>` : ""}
                     ${attachCmd && (isSelfRunning || isSelfLiveErr) ? `<button class="btn btn-sm mono" data-copy-text="${esc(attachCmd)}" data-copy-label="已复制：${esc(attachCmd)}" title="复制 ${esc(attachCmd)}">tmux: ${esc(g.tmux_session)}</button>` : ""}
                   </div>
                 </div>
@@ -2545,11 +2768,12 @@
                 <div class="pgpu-err-left">
                   <span class="pill red">${stText}</span>
                   <strong class="mono" style="color:var(--ink);white-space:nowrap;">${esc(exp)}${extra}</strong>
-                  ${r.duration ? `<span class="box-meta mono" style="white-space:nowrap;">耗时 ${esc(r.duration)}</span>` : ""}
+                  ${formatDurationDHM(r.duration != null ? r.duration : r.duration_sec) ? `<span class="box-meta mono" style="white-space:nowrap;">耗时 ${esc(formatDurationDHM(r.duration != null ? r.duration : r.duration_sec))}</span>` : ""}
                   <span class="pgpu-err-reason" title="${esc(reason)}">${esc(reason)}</span>
                 </div>
                 <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
                   ${errTmuxCmd ? `<button class="btn btn-sm mono" data-copy-text="${esc(errTmuxCmd)}" data-copy-label="已复制：${esc(errTmuxCmd)}" title="复制 ${esc(errTmuxCmd)}">tmux: ${esc(r.tmux_session)}</button>` : ""}
+                  <button class="btn btn-sm" data-copy-fail-debug="${esc(r.run_id)}" data-pid="${esc(pid)}" title="复制失败上下文与日志路径给 AI 排查崩因">复制排错</button>
                   <button class="btn btn-sm" data-ack-run="${esc(r.run_id)}" title="从看板清除此异常提醒（不删除远端日志与实验记录）">清除</button>
                 </div>
               </div>
@@ -2569,7 +2793,7 @@
                 <span class="pgpu-util">${g.util_pct}%</span>
                 <div class="pgpu-who">${whoHtml}</div>
                 <div class="pgpu-right mono">
-                  ${(isSelfRunning || isSelfLiveErr) && g.owner_elapsed ? `<span>${esc(g.owner_elapsed)}</span>` : ""}
+                  ${(isSelfRunning || isSelfLiveErr) && formatDurationDHM(g.owner_elapsed) ? `<span>${esc(formatDurationDHM(g.owner_elapsed))}</span>` : ""}
                   ${attachCmd && (isSelfRunning || isSelfLiveErr) ? `<button class="btn btn-sm mono" data-copy-text="${esc(attachCmd)}" data-copy-label="已复制：${esc(attachCmd)}" title="复制 ${esc(attachCmd)}">tmux: ${esc(g.tmux_session)}</button>` : ""}
                 </div>
               </div>
@@ -2687,7 +2911,6 @@
               <div class="dec-opts">${optsHtml}</div>
               <div class="dec-foot">
                 <input class="dec-note-in" autocomplete="off" placeholder="补充备注（可选）..." data-dec-note="${esc(key)}" value="${esc(note)}" />
-                <button class="btn btn-sm" data-dec-copy="${esc(d.id)}" data-pid="${esc(pid)}">复制回复</button>
                 <button class="btn btn-sm btn-accent" data-dec-resolve="${esc(d.id)}" data-pid="${esc(pid)}">已决定</button>
               </div>
             </div>
@@ -2720,6 +2943,7 @@
               </div>
               <div class="dec-hist-r">
                 <span class="mono">${esc((d.resolved_at || "").slice(5, 10))}</span>
+                <button class="btn btn-sm" data-dec-hist-copy="${esc(d.id)}" data-pid="${esc(pid)}" title="复制这条历史拍板给 AI">复制决定</button>
                 <button class="btn btn-sm" data-dec-reopen="${esc(d.id)}" data-pid="${esc(pid)}">恢复</button>
               </div>
             </div>
@@ -2807,7 +3031,7 @@
     const rec = pdata.records;
     if (!rec || !Array.isArray(rec.rows)) return `<div class="empty-calm">本项目暂无记录表</div>`;
     const REC_PAGE = 15;
-    const allRows = rec.rows || [];
+    const allRows = sortRecordsDesc(rec.rows || []);
     const pinnedRows = allRows.filter(r => !!r.pinned);
     const normalRows = allRows.filter(r => !r.pinned);
     const limit = state.recLimit[pid] || REC_PAGE;
@@ -2829,6 +3053,8 @@
       const isChk = checked.includes(r.id);
       const isPinned = !!r.pinned;
       const dateStr = getRecordDate(r);
+      const durStr = getRecordDuration(r);
+      const dateTip = [r.date || dateStr, durStr ? "耗时 " + durStr : ""].filter(Boolean).join(" · ");
       const expName = getRecordName(r, rec);
 
       const isEdTag = state.recTagEdit && state.recTagEdit.pid === pid && state.recTagEdit.rowId === r.id;
@@ -2885,10 +3111,13 @@
           <td class="rec-pin-cell" data-stop-row>
             <button type="button" class="rec-pin-btn ${isPinned ? "on" : ""}" data-pin-rec="${esc(r.id)}" data-pid="${esc(pid)}" data-pinned="${isPinned ? "1" : "0"}" title="${isPinned ? "取消置顶" : "置顶该记录"}">${PIN_SVG}</button>
           </td>
-          <td class="rec-date-cell mono" title="${esc(r.date || dateStr)}">${esc(dateStr)}</td>
+          <td class="rec-date-cell mono" title="${esc(dateTip)}">${esc(dateStr)}${durStr ? `<span class="rec-dur">${esc(durStr)}</span>` : ""}</td>
           <td class="rec-name-cell">${esc(expName)}</td>
           <td class="rec-tag-cell" data-stop-row>${tagCellInner}</td>
           <td class="rec-note-cell" data-stop-row>${noteCellInner}</td>
+          <td class="rec-act-cell" data-stop-row>
+            <button type="button" class="btn btn-sm" data-copy-rec-review="${esc(pid)}" data-rid="${esc(r.id)}" title="复制这条实验的指标、参数与日志信息给 AI">复制实验</button>
+          </td>
         </tr>
       `;
     }).join("");
@@ -2902,7 +3131,7 @@
 
     const selBarHtml = checked.length > 0 ? `
       <div class="rec-bar">
-        <span class="box-meta mono">已勾选 ${checked.length} 条</span>
+        <span class="box-meta mono">已勾选 ${checked.length}/5 条</span>
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
           <button class="btn btn-sm" data-clear-rec-sel="${esc(pid)}">清除勾选</button>
           ${checked.length >= 2 ? `<button class="btn btn-sm btn-accent" data-open-diff="${esc(pid)}">并排对比 (${checked.length})</button>` : ""}
@@ -2924,6 +3153,7 @@
                 <th>实验</th>
                 <th>标签</th>
                 <th>备注</th>
+                <th class="rec-act-cell"></th>
               </tr>
             </thead>
             <tbody>${bodyRows}</tbody>
@@ -2935,27 +3165,86 @@
     return unrecBoxHtml ? `<div class="stack">${unrecBoxHtml}${tableBoxHtml}</div>` : tableBoxHtml;
   }
 
+  function getTimelinePool(pid) {
+    const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
+    if (!pdata) return [];
+    const activeRev = (pdata.timeline || []).slice().reverse();
+    const archRev = state.tlShowArch[pid] ? (state.archivedTimeline[pid] || []).slice().reverse() : [];
+    const raw = activeRev.concat(archRev);
+    const seen = Object.create(null);
+    return raw.map((it, idx) => {
+      const base = `${it.ts || ""}|${it.text || ""}`;
+      const occ = seen[base] || 0;
+      seen[base] = occ + 1;
+      return { it, idx, selKey: `${base}#${occ}` };
+    });
+  }
+
+  function buildTimelineCopyPrompt(pid, items) {
+    const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
+    const proj = (pdata && pdata.project) || {};
+    const { guidePath } = getBoardCliPaths();
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return "";
+    const metaLines = formatProjectMetaLines(proj, null);
+    const fmtTs = (it) => String(it.ts || "").slice(0, 16) || String(it.ts || "");
+    const lines = [
+      list.length === 1
+        ? `请帮我看看项目「${proj.title || pid}」(id: ${pid}) 的这条日志：`
+        : `请帮我看看项目「${proj.title || pid}」(id: ${pid}) 的这 ${list.length} 条日志：`,
+      ...metaLines,
+    ];
+    if (list.length === 1) {
+      const it = list[0];
+      lines.push(`- ${fmtTs(it)}${it.pinned ? " [突出]" : ""} ${it.text || ""}`);
+    } else {
+      lines.push("");
+      list.forEach((it, i) => {
+        lines.push(`${i + 1}. ${fmtTs(it)}${it.pinned ? " [突出]" : ""} ${it.text || ""}`);
+      });
+    }
+    lines.push("", `（如需查代码或同步看板，参考 \`${guidePath}\`）`);
+    return lines.join("\n");
+  }
+
   function renderProjectTimeline(pid, pdata) {
     const TL_PAGE = 20;
     const limit = state.tlLimit[pid] || TL_PAGE;
-    const activeRev = (pdata.timeline || []).slice().reverse();
-    const archRev = state.tlShowArch[pid] ? (state.archivedTimeline[pid] || []).slice().reverse() : [];
-    const pool = activeRev.concat(archRev);
+    const pool = getTimelinePool(pid);
     const visible = pool.slice(0, limit);
+    const checkedSet = new Set(state.selectedTlKeys[pid] || []);
+    const checkedEntries = pool.filter(x => checkedSet.has(x.selKey));
 
-    const itemsHtml = visible.map((it, idx) => {
+    const itemsHtml = visible.map(({ it, idx, selKey }) => {
       const tlKey = `${pid}|${it.ts || ""}|${idx}`;
       const isHl = state.highlightTlKey === tlKey;
       const isPinned = !!it.pinned;
+      const isChk = checkedSet.has(selKey);
       const tip = [it.ts || "", it.by ? `记录者: ${it.by}` : ""].filter(Boolean).join(" · ");
       return `
         <div class="tl-item ${isPinned ? "pinned" : ""} ${isHl ? "tl-hl" : ""}" data-tl-key="${esc(tlKey)}">
+          <span class="tl-chk-cell">
+            <input type="checkbox" data-tl-chk="${esc(selKey)}" data-pid="${esc(pid)}" ${isChk ? "checked" : ""} />
+          </span>
           <button type="button" class="rec-pin-btn ${isPinned ? "on" : ""}" data-pin-tl="${idx}" data-pid="${esc(pid)}" data-pinned="${isPinned ? "1" : "0"}" title="${isPinned ? "取消突出标记" : "原地突出标记"}">${PIN_SVG}</button>
           <div class="tl-left mono" title="${esc(tip)}">${esc((it.ts || "").slice(5, 16) || it.ts || "")}</div>
           <div class="tl-text">${esc(it.text || "")}</div>
+          <div class="tl-act">
+            <button type="button" class="btn btn-sm" data-copy-tl-one="${idx}" data-pid="${esc(pid)}" title="复制这条日志给 AI">复制日志</button>
+          </div>
         </div>
       `;
     }).join("");
+
+    const selBarHtml = checkedEntries.length > 0 ? `
+      <div class="rec-bar">
+        <span class="box-meta mono">已勾选 ${checkedEntries.length} 条</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button class="btn btn-sm" data-clear-tl-sel="${esc(pid)}">清除勾选</button>
+          <button class="btn btn-sm btn-accent" data-copy-tl-sel="${esc(pid)}">复制日志 (${checkedEntries.length})</button>
+        </div>
+      </div>
+    ` : "";
 
     const hasUnloadedArch = pdata.has_timeline_archive && !state.tlShowArch[pid];
     const remKnown = Math.max(0, pool.length - limit);
@@ -2970,6 +3259,7 @@
 
     return `
       <section class="box">
+        ${selBarHtml}
         ${itemsHtml ? `<div class="tl-list">${itemsHtml}</div>` : `<div class="box-body"><div class="empty-calm">暂无时间线记录</div></div>`}
         ${footHtml}
       </section>
@@ -3031,6 +3321,7 @@
     if (!row) return "";
     const title = getRecordName(row, rec);
     const dateStr = getRecordDate(row);
+    const durStr = getRecordDuration(row);
     const metricEntries = Object.entries(getRecordMetrics(row, rec));
     const params = row.params || {};
     const paramEntries = Object.entries(params);
@@ -3070,12 +3361,12 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span style="font-size:17px;font-weight:700;">${esc(title)}</span>
                 ${row.tag && row.tag.text ? `<span class="pill ${esc(row.tag.level || "gray")}">${esc(row.tag.text)}</span>` : ""}
-                ${dateStr && dateStr !== "—" ? `<span class="box-meta mono">${esc(dateStr)}</span>` : ""}
+                ${dateStr && dateStr !== "—" ? `<span class="box-meta mono">${esc(dateStr)}${durStr ? " · 耗时 " + esc(durStr) : ""}</span>` : (durStr ? `<span class="box-meta mono">耗时 ${esc(durStr)}</span>` : "")}
               </div>
               ${row.note ? `<div style="margin-top:4px;font-size:13.5px;color:var(--ink-2);">${esc(row.note)}</div>` : ""}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              <button class="btn btn-sm" data-copy-rec-review="${esc(d.pid)}" data-rid="${esc(row.id)}" title="复制含指标、参数、命令与日志路径的复盘指令给 AI">复制复盘指令</button>
+              <button class="btn btn-sm" data-copy-rec-review="${esc(d.pid)}" data-rid="${esc(row.id)}" title="复制这条实验的指标、参数、命令与日志信息给 AI">复制实验</button>
               <button class="icon-btn" data-close-drawer title="关闭">✕</button>
             </div>
           </div>
@@ -3159,13 +3450,14 @@
 
     return `
       <div class="modal-backdrop" data-close-diff>
-        <div class="modal" data-stop-prop>
+        <div class="modal modal-diff" data-stop-prop>
           <div class="modal-head">
             <div style="font-size:15px;font-weight:700;">并排对比 (${rows.length} 条)</div>
             <div style="display:flex;align-items:center;gap:12px;">
               <label style="font-size:13px;color:var(--ink-2);display:flex;align-items:center;gap:5px;cursor:pointer;">
                 <input type="checkbox" data-toggle-diff-only ${dm.onlyDiff ? "checked" : ""} /> 仅显示不同项
               </label>
+              <button class="btn btn-sm btn-accent" data-copy-diff-analysis title="复制所选实验的全部指标、参数与日志信息给 AI">复制对比</button>
               <button class="icon-btn" data-close-diff>✕</button>
             </div>
           </div>
@@ -3191,25 +3483,86 @@
     const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
     const proj = (pdata && pdata.project) || {};
     const rec = (pdata && pdata.records) || {};
+    const { guidePath } = getBoardCliPaths();
     const title = getRecordName(row, rec);
+    const dt = getRecordDate(row);
+    const dur = getRecordDuration(row);
     const metricsObj = getRecordMetrics(row, rec);
     const mEntries = Object.entries(metricsObj);
+    const srvInfo = row.server ? getServerSshQuickInfo(row.server) : null;
+
     const lines = [
-      `请帮我复盘项目「${proj.title || pid}」(id: ${pid}) 的这条实验记录：`,
-      `- 实验：${title} (id: ${row.id})${row.tag && row.tag.text ? " [" + row.tag.text + "]" : ""}`,
+      `请帮我看看项目「${proj.title || pid}」(id: ${pid}) 的这条实验记录（精简概括如下，如需深入分析请结合对应日志、评测输出文件或代码查看详细实验结果）：`,
+      `- 实验：${title}（id: \`${row.id}\`${dt !== "—" ? "，结束：" + dt : ""}${dur ? "，耗时：" + dur : ""}）${row.tag && row.tag.text ? " [" + row.tag.text + "]" : ""}`,
     ];
     if (mEntries.length) {
-      lines.push(`- 指标：${mEntries.map(([k, v]) => `${k}: ${v}`).join(" | ")}`);
+      lines.push(`- 指标：${mEntries.map(([k, v]) => `${k}: ${v}`).join(" ｜ ")}`);
     }
     if (row.note) lines.push(`- 备注：${row.note}`);
     const pEntries = Object.entries(row.params || {});
     if (pEntries.length) {
       lines.push(`- 参数：${pEntries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
     }
-    if (row.server) lines.push(`- 服务器：${row.server}`);
-    if (row.command) lines.push(`- 命令：${row.command}`);
-    if (row.log_path) lines.push(`- 日志路径：${row.log_path}`);
-    lines.push("", "请结合上述参数与日志分析原因（掉点/异常/偏差）并给出下一步建议。");
+    if (row.server) {
+      const srvMeta = [
+        (srvInfo && srvInfo.name) || row.server,
+        srvInfo && srvInfo.sshCmd ? `SSH: \`${srvInfo.sshCmd}\`` : "",
+        srvInfo && srvInfo.authNote ? srvInfo.authNote : "",
+      ].filter(Boolean).join(" ｜ ");
+      lines.push(`- 服务器：${srvMeta}`);
+    }
+    if (row.command) lines.push(`- 命令：\`${row.command}\``);
+    if (row.log_path) lines.push(`- 日志：\`${row.log_path}\``);
+    lines.push(...formatProjectMetaLines(proj, row.server || null));
+
+    const pinnedRefs = sortRecordsDesc(rec.rows || []).filter(r => r.pinned && r.id !== row.id).slice(0, 3);
+    if (pinnedRefs.length) {
+      lines.push("", "### 当前置顶基线（供参考）");
+      for (const pr of pinnedRefs) {
+        lines.push(`- ${formatRecordOneLine(pr, rec, false)}`);
+      }
+    }
+
+    lines.push("", `（如需查日志或同步看板，参考 \`${guidePath}\`）`);
+    return lines.join("\n");
+  }
+
+  function buildDiffAnalysisPrompt(pid, rows) {
+    const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
+    const proj = (pdata && pdata.project) || {};
+    const rec = (pdata && pdata.records) || {};
+    const { guidePath } = getBoardCliPaths();
+    const lines = [
+      `请帮我对比看看项目「${proj.title || pid}」(id: ${pid}) 的这 ${rows.length} 条实验记录（精简概括如下，如需深入分析请结合对应日志、评测输出文件或代码查看详细实验结果）：`,
+      ...(proj.goal ? [`- 项目目标与口径：${proj.goal}`] : []),
+      ...formatProjectMetaLines(proj, null),
+      "",
+    ];
+
+    rows.forEach((r, idx) => {
+      const dt = getRecordDate(r);
+      const dur = getRecordDuration(r);
+      const name = getRecordName(r, rec);
+      const tagTxt = r.tag && r.tag.text ? ` [${r.tag.text}]` : "";
+      const pinTxt = r.pinned ? " [置顶]" : "";
+      lines.push(`${idx + 1}. **${name}**（id: \`${r.id}\`${dt !== "—" ? "，结束：" + dt : ""}${dur ? "，耗时：" + dur : ""}）${pinTxt}${tagTxt}`);
+      const mEntries = Object.entries(getRecordMetrics(r, rec));
+      if (mEntries.length) {
+        lines.push(`   - 指标：${mEntries.map(([k, v]) => `${k}: ${v}`).join(" ｜ ")}`);
+      }
+      const pEntries = Object.entries(r.params || {});
+      if (pEntries.length) {
+        lines.push(`   - 参数：${pEntries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
+      }
+      if (r.note) lines.push(`   - 备注：${r.note}`);
+      if (r.server) {
+        const sinfo = getServerSshQuickInfo(r.server);
+        lines.push(`   - 服务器：${(sinfo && sinfo.name) || r.server}${sinfo && sinfo.sshCmd ? " ｜ SSH: `" + sinfo.sshCmd + "`" : ""}`);
+      }
+      if (r.log_path) lines.push(`   - 日志：\`${r.log_path}\``);
+    });
+
+    lines.push("", `（如需查日志或把结论记回看板，参考 \`${guidePath}\`）`);
     return lines.join("\n");
   }
 
@@ -3240,7 +3593,7 @@
       // 1. All experiment records (plain text across name, date, metrics, tag, note, command, params)
       if ((sm.type === "all" || sm.type === "records") && pdata.records && Array.isArray(pdata.records.rows)) {
         const rec = pdata.records;
-        for (const r of rec.rows) {
+        for (const r of sortRecordsDesc(rec.rows)) {
           const title = getRecordName(r, rec);
           const dateStr = getRecordDate(r);
           const mEntries = Object.entries(getRecordMetrics(r, rec));
@@ -3467,27 +3820,79 @@
   // ------------------------------------------------------------------
   // Copy Handoff Context & Decision Replies
   // ------------------------------------------------------------------
-  function buildHandoffContext(pid) {
+  function buildHandoffContext(pid, mode) {
+    const isDeep = mode === "deep";
     const pdata = state.local.data_by_project[pid];
     const proj = pdata.project || {};
-    const lines = [
-      `# 项目交接上下文：${proj.title || pid} (id: ${pid})`,
-      proj.goal ? `- 目标与口径：${proj.goal}` : "",
-      proj.stage ? `- 当前进度：${proj.stage}` : "",
-    ].filter(Boolean);
+    const { cliCmd, guidePath } = getBoardCliPaths();
+    const projCfg = ((state.local && state.local.projects) || []).find(p => p.id === pid) || {};
+    const boundSrvIds = Array.isArray(projCfg.servers) ? projCfg.servers : [];
+    const hasServers = boundSrvIds.length > 0;
 
-    const activeStage = (proj.roadmap || []).find(st => st.status === "active");
-    if (activeStage && Array.isArray(activeStage.steps) && activeStage.steps.length) {
-      lines.push("", `## 当前阶段步骤（${activeStage.title}）`);
-      for (const sp of activeStage.steps) {
-        lines.push(`- [${sp.status === "done" ? "x" : " "}] ${sp.text}${sp.note ? "（" + sp.note + "）" : ""}`);
+    const lines = [
+      `# 项目交接上下文（${isDeep ? "详细版" : "精简版"}）：${proj.title || pid} (id: ${pid})`,
+      "",
+      "## 基本信息",
+      ...[
+        proj.goal ? `- 目标与口径：${proj.goal}` : "",
+        proj.stage ? `- 当前进度：${proj.stage}` : "",
+        ...formatProjectMetaLines(proj, null),
+        `- 看板数据：\`data/${pid}/\` ｜ CLI：\`${cliCmd}\``,
+      ].filter(Boolean),
+    ];
+
+    // Associated servers (auto-hidden for non-GPU/writing projects)
+    if (hasServers) {
+      const srvLines = [];
+      for (const sid of boundSrvIds) {
+        const info = getServerSshQuickInfo(sid);
+        if (!info) continue;
+        const parts = [
+          info.sshCmd ? `\`${info.sshCmd}\`` : "（未配置 SSH）",
+          info.authNote ? `${info.authNote}（密码见看板 SSH 按钮）` : "",
+          info.remoteBoardDir ? `远端看板目录 \`${info.remoteBoardDir}\`` : "",
+          info.workDir ? `工作目录 \`${info.workDir}\`` : "",
+        ].filter(Boolean).join(" ｜ ");
+        srvLines.push(`- ${info.name} (\`${sid}\`)：${parts}`);
+      }
+      if (srvLines.length) {
+        lines.push("", "## 关联服务器（可直接 SSH）", ...srvLines);
       }
     }
 
-    // Include live remote running GPUs, active unacked failures, and offline server notices
-    const projCfg = ((state.local && state.local.projects) || []).find(p => p.id === pid) || {};
-    const boundSrvIds = Array.isArray(projCfg.servers) ? projCfg.servers : [];
-    if (boundSrvIds.length > 0) {
+    // Roadmap: 1-line full stage overview + active steps (compact) OR all stages expanded (deep)
+    const stages = Array.isArray(proj.roadmap) ? proj.roadmap : [];
+    if (stages.length > 0) {
+      const overviewLine = stages.map(st => {
+        const s = st.status || "todo";
+        const sym = s === "done" ? "✓" : (s === "active" ? "●" : "○");
+        return `${sym} ${st.title}`;
+      }).join(" → ");
+      lines.push("", "## 路线进度", `- 全览：${overviewLine}`);
+      if (isDeep) {
+        for (const st of stages) {
+          const s = st.status || "todo";
+          const tag = s === "done" ? "已完成" : (s === "active" ? "进行中" : "未开始");
+          lines.push(`- **[${tag}] ${st.title}**${st.note ? "（" + st.note + "）" : ""}`);
+          if (Array.isArray(st.steps) && st.steps.length) {
+            for (const sp of st.steps) {
+              const mark = sp.status === "done" ? "x" : (sp.status === "active" ? ">" : " ");
+              lines.push(`  - [${mark}] ${sp.text}${sp.note ? "（" + sp.note + "）" : ""}`);
+            }
+          }
+        }
+      } else {
+        const activeStage = stages.find(st => st.status === "active");
+        if (activeStage && Array.isArray(activeStage.steps) && activeStage.steps.length) {
+          for (const sp of activeStage.steps) {
+            lines.push(`- [${sp.status === "done" ? "x" : " "}] ${sp.text}${sp.note ? "（" + sp.note + "）" : ""}`);
+          }
+        }
+      }
+    }
+
+    // Live remote running GPUs, active failures, and offline notices (only if project has bound servers)
+    if (hasServers) {
       const allSrvCfgs = (state.local && state.local.servers) || [];
       const sig = getProjectSignals(pid);
       const remoteLines = [];
@@ -3507,44 +3912,113 @@
             const meta = [
               `显存 ${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G`,
               `利用率 ${g.util_pct}%`,
-              g.owner_elapsed ? `已跑 ${g.owner_elapsed}` : "",
+              formatDurationDHM(g.owner_elapsed) ? `已跑 ${formatDurationDHM(g.owner_elapsed)}` : "",
               g.tmux_session ? `tmux: ${g.tmux_session}` : "",
             ].filter(Boolean).join("，");
-            remoteLines.push(`- [${st === "err" ? "异常" : "运行中"}] ${sname} GPU ${g.index}：${exp}（${meta}）${g.command ? " | $ " + g.command : ""}`);
+            remoteLines.push(`- [${st === "err" ? "异常" : "运行中"}] ${sname} GPU ${g.index}：${exp}（${meta}）${g.command ? " ｜ $ " + g.command : ""}`);
           }
         }
         for (const r of sig.runs.filter(x => x.server === sid && sig.activeFailedIds.has(x.run_id))) {
           const exp = r.exp_label || r.run_id;
           const reason = r.error_summary || r.live_warning || "运行异常退出";
-          remoteLines.push(`- [失败] ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}${r.duration ? "（耗时 " + r.duration + "）" : ""} — ${reason}`);
+          const fdur = formatDurationDHM(r.duration != null ? r.duration : r.duration_sec);
+          remoteLines.push(`- [失败] ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}${fdur ? "（耗时 " + fdur + "）" : ""} — ${reason}${isDeep && r.log_path ? " ｜ 日志：`" + r.log_path + "`" : ""}`);
         }
       }
       if (remoteLines.length) {
         lines.push("", "## 当前远端运行与异常", ...remoteLines);
       }
+
+      const unrecRuns = getUnrecordedDoneRuns(pid);
+      if (unrecRuns.length) {
+        lines.push("", `## 待入表实验（${unrecRuns.length} 条）`);
+        for (const r of unrecRuns) {
+          const info = getServerSshQuickInfo(r.server);
+          const sname = (info && info.name) || r.server || "远端";
+          const exp = r.exp_label || r.run_id;
+          const udur = formatDurationDHM(r.duration != null ? r.duration : r.duration_sec);
+          if (isDeep) {
+            lines.push(`- ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}（run_id: \`${r.run_id}\`${udur ? "，耗时 " + udur : ""}${r.tmux_session ? "，tmux: " + r.tmux_session : ""}）${r.command ? " ｜ $ " + r.command : ""}${r.log_path ? " ｜ 日志：`" + r.log_path + "`" : ""}`);
+          } else {
+            lines.push(`- ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}（run_id: \`${r.run_id}\`${udur ? "，耗时 " + udur : ""}）`);
+          }
+        }
+      }
     }
 
+    // Experiment records: compact (pinned 2 + latest 1) vs deep (pinned 5 + latest 5 with params)
+    const rec = pdata.records;
+    if (rec && Array.isArray(rec.rows) && rec.rows.length) {
+      const sortedRows = sortRecordsDesc(rec.rows);
+      const pinCap = isDeep ? 5 : 2;
+      const newCap = isDeep ? 5 : 1;
+      const pinned = sortedRows.filter(r => r.pinned).slice(0, pinCap);
+      const seenIds = new Set(pinned.map(r => r.id));
+      const latest = sortedRows.filter(r => !seenIds.has(r.id)).slice(0, newCap);
+      const keyRows = pinned.map(r => ({ kind: "置顶", r })).concat(latest.map(r => ({ kind: "最近", r })));
+      if (keyRows.length) {
+        lines.push("", "## 关键实验基线与最近结果");
+        for (const item of keyRows) {
+          lines.push(`- [${item.kind}] ${formatRecordOneLine(item.r, rec, isDeep)}`);
+        }
+      }
+    }
+
+    // Open decisions: titles in compact, full context + all options/cost in deep
     const openDecs = (proj.decisions || []).filter(d => d.status !== "resolved");
     if (openDecs.length) {
       lines.push("", "## 未拍板决定");
       for (const d of openDecs) {
-        lines.push(`- [#${d.id}${d.urgency === "now" ? " 紧急" : ""}] ${d.title}`);
+        lines.push(`- ${d.urgency === "now" ? "[紧急] " : ""}${d.title}（id: \`${d.id}\`）`);
+        if (isDeep) {
+          if (d.context) lines.push(`  - 背景：${d.context}`);
+          for (const o of (d.options || [])) {
+            lines.push(`  - 方案 ${o.key}：${o.label}${o.recommended ? " [推荐]" : ""}${o.cost ? "（" + o.cost + "）" : ""}`);
+          }
+        }
       }
     }
-    const recentTl = (pdata.timeline || []).slice(-3).reverse();
-    if (recentTl.length) {
-      lines.push("", "## 最近进展");
-      for (const t of recentTl) lines.push(`- ${t.ts} (${t.by || "-"})：${t.text}`);
+
+    // Timeline: compact (pinned 2 + recent 3) vs deep (pinned 5 + recent 10), deduplicated
+    const tlAllRev = (pdata.timeline || []).slice().reverse();
+    if (tlAllRev.length) {
+      const pinTlCap = isDeep ? 5 : 2;
+      const newTlCap = isDeep ? 10 : 3;
+      const pinnedTl = tlAllRev.filter(t => !!t.pinned).slice(0, pinTlCap);
+      const seenTl = new Set(pinnedTl);
+      const recentTl = tlAllRev.filter(t => !seenTl.has(t)).slice(0, newTlCap);
+      const tlOut = pinnedTl.map(t => ({ kind: "突出", t })).concat(recentTl.map(t => ({ kind: "", t })));
+      if (tlOut.length) {
+        lines.push("", "## 关键与最近进展");
+        for (const { kind, t } of tlOut) {
+          const tsShort = String(t.ts || "").slice(5, 16) || String(t.ts || "");
+          lines.push(`- ${kind ? "[突出] " : ""}${tsShort} ${t.text || ""}`);
+        }
+      }
     }
-    const guide = (state.local.settings && state.local.settings.guide_path) || "AGENT_GUIDE.md";
-    lines.push("", `> 里程碑更新请按极简规范维护 data/${pid}/project.json 与 timeline.jsonl（详见 ${guide}）。`);
+
+    const firstSrvInfo = hasServers ? getServerSshQuickInfo(boundSrvIds[0]) : null;
+    const rtPath = (firstSrvInfo && firstSrvInfo.remoteBoardDir)
+      ? `${firstSrvInfo.remoteBoardDir.replace(/\/+$/, "")}/run_track.py`
+      : "<远端看板目录>/run_track.py";
+
+    lines.push(
+      "",
+      "## 协作参考",
+      `- 更新看板或查 CLI 说明见 \`${guidePath}\`。`
+    );
+    if (hasServers) {
+      lines.push(`- 远端跑实验：跑前核对空卡和剩余磁盘，在 \`tmux\` 中用 \`python3 ${rtPath} -p ${pid} --name <短名> -- <命令>\` 启动。`);
+    }
     return lines.join("\n");
   }
 
-  function buildDecisionReply(pid, decIds) {
+  function buildDecisionReply(pid, decIds, alreadyResolved) {
     const pdata = state.local.data_by_project[pid];
-    const decs = (pdata && pdata.project && pdata.project.decisions) || [];
-    const lines = [];
+    const proj = (pdata && pdata.project) || {};
+    const decs = (proj && proj.decisions) || [];
+    const { guidePath } = getBoardCliPaths();
+    const items = [];
     for (const did of decIds) {
       const d = decs.find(x => x.id === did);
       if (!d) continue;
@@ -3553,13 +4027,36 @@
       const opt = (d.options || []).find(o => String(o.key) === String(chosenKey));
       const note = (state.decNotes[key] || "").trim();
       if (!opt && !note) continue;
-      let line = `决策 #${d.id}（${d.title}）：`;
-      if (opt) line += `选方案 ${opt.key}（${opt.label}）`;
-      if (note) line += `${opt ? "；" : ""}补充：${note}`;
-      lines.push(line);
+      items.push({ d, opt, note });
     }
-    if (!lines.length) return "";
-    return lines.join("\n") + `\n（执行后请同步将上述决策标为 resolved 并记录一条时间线。）`;
+    if (!items.length) return "";
+    const lines = [`项目「${proj.title || pid}」(id: ${pid}) 拍板决定：`, ""];
+    items.forEach(({ d, opt, note }, idx) => {
+      lines.push(`${idx + 1}. ${d.title}（id: \`${d.id}\`）`);
+      if (opt) lines.push(`   - 决定：选方案 ${opt.key}（${opt.label}）`);
+      if (note) lines.push(`   - 补充：${note}`);
+    });
+    lines.push(
+      "",
+      alreadyResolved
+        ? "参考我的这个决定。"
+        : `参考我的这个决定（看板中对应项如未标记，可按 \`${guidePath}\` 顺手更新）。`
+    );
+    return lines.join("\n");
+  }
+
+  function buildResolvedDecisionCopy(pid, dec) {
+    const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
+    const proj = (pdata && pdata.project) || {};
+    const resText = dec.resolution_note || (dec.chosen ? `选方案 ${dec.chosen}` : "已知晓");
+    const dt = dec.resolved_at ? `（拍板时间：${dec.resolved_at}）` : "";
+    return [
+      `项目「${proj.title || pid}」(id: ${pid}) 历史决定：`,
+      `- 事项：${dec.title}（id: \`${dec.id}\`）`,
+      `- 结论：${resText}${dt}`,
+      "",
+      "参考我的这个决定。",
+    ].join("\n");
   }
 
   // ------------------------------------------------------------------
@@ -3607,7 +4104,8 @@
         <div class="tb-actions">
           ${syncSpan}
           ${searchBtn}
-          <button class="btn" data-copy-context="${esc(state.route)}"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制上下文</span></button>
+          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="compact" title="复制精简交接上下文（日常续聊：阶段全览 + 置顶2/新1实验 + 图钉2/近3进展）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制精简</span></button>
+          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="deep" title="复制详细交接上下文（跨天/换模型接手：全阶段 + 决定选项 + 置顶5/新5实验含参数 + 图钉5/近10进展）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制详细</span></button>
           ${refreshBtn}
         </div>
       </header>
@@ -3785,9 +4283,26 @@
       return;
     }
 
+    if (t.closest("[data-copy-onboard]")) {
+      await copyText(buildOnboardPrompt(), "已复制「接入新项目 / 新服务器」引导词");
+      return;
+    }
     const copyCtxBtn = t.closest("[data-copy-context]");
     if (copyCtxBtn) {
-      await copyText(buildHandoffContext(copyCtxBtn.getAttribute("data-copy-context")), "已复制交接上下文");
+      const pid = copyCtxBtn.getAttribute("data-copy-context");
+      const mode = copyCtxBtn.getAttribute("data-ctx-mode") || "compact";
+      await copyText(buildHandoffContext(pid, mode), mode === "deep" ? "已复制详细上下文" : "已复制精简上下文");
+      return;
+    }
+    const failDbgBtn = t.closest("[data-copy-fail-debug]");
+    if (failDbgBtn) {
+      const pid = failDbgBtn.getAttribute("data-pid");
+      const rid = failDbgBtn.getAttribute("data-copy-fail-debug");
+      const allRuns = getProjectRuns(pid, true);
+      const target = allRuns.find(r => String(r.run_id) === String(rid));
+      if (target) {
+        await copyText(buildFailureDebugPrompt(pid, target), "已复制排错指令给 AI");
+      }
       return;
     }
     const copySshBtn = t.closest("[data-copy-ssh]");
@@ -4046,13 +4561,6 @@
       lsSet(LS.decChoices, state.decChoices);
       render(); return;
     }
-    const decCopy = t.closest("[data-dec-copy]");
-    if (decCopy) {
-      const txt = buildDecisionReply(decCopy.getAttribute("data-pid"), [decCopy.getAttribute("data-dec-copy")]);
-      if (!txt) { toast("请先勾选一个选项或输入备注"); return; }
-      await copyText(txt, "已复制回复给 AI");
-      return;
-    }
     const decCopyAll = t.closest("[data-dec-copy-all]");
     if (decCopyAll) {
       const pid = decCopyAll.getAttribute("data-dec-copy-all");
@@ -4080,6 +4588,7 @@
       else if (chosen && note) resNote = `选方案 ${chosen}；${note}`;
       else if (chosen) resNote = `选方案 ${chosen}`;
       else if (note) resNote = note;
+      const replySnap = (chosen || note) ? buildDecisionReply(pid, [did], true) : "";
       try {
         const res = await fetch("/api/projects/decision", {
           method: "POST",
@@ -4102,9 +4611,25 @@
         lsSet(LS.decNotes, state.decNotes);
         state.localEtag = null;
         render();
-        toast("已移入已决定历史");
+        if (replySnap) {
+          await copyText(replySnap, "已移入历史并复制回复给 AI");
+        } else {
+          toast("已移入已决定历史");
+        }
       } catch (_) {
         toast("保存失败");
+      }
+      return;
+    }
+    const decHistCopy = t.closest("[data-dec-hist-copy]");
+    if (decHistCopy) {
+      const pid = decHistCopy.getAttribute("data-pid");
+      const did = decHistCopy.getAttribute("data-dec-hist-copy");
+      const pdoc = state.local && state.local.data_by_project && state.local.data_by_project[pid] && state.local.data_by_project[pid].project;
+      const pool = ((pdoc && pdoc.decisions) || []).concat(state.archivedDecisions[pid] || []);
+      const dec = pool.find(d => String(d.id) === String(did));
+      if (dec) {
+        await copyText(buildResolvedDecisionCopy(pid, dec), "已复制历史拍板给 AI");
       }
       return;
     }
@@ -4423,10 +4948,20 @@
     const openDiff = t.closest("[data-open-diff]");
     if (openDiff) {
       const pid = openDiff.getAttribute("data-open-diff");
-      const ids = (state.selectedRecordIds[pid] || []).slice(0, 3);
+      const ids = (state.selectedRecordIds[pid] || []).slice(0, 5);
       if (ids.length >= 2) {
         state.diffModal = { pid, rowIds: ids, onlyDiff: true };
         render();
+      }
+      return;
+    }
+    if (t.closest("[data-copy-diff-analysis]") && state.diffModal) {
+      const dm = state.diffModal;
+      const pdata = state.local && state.local.data_by_project && state.local.data_by_project[dm.pid];
+      const rec = pdata && pdata.records;
+      const rows = (rec && rec.rows || []).filter(r => dm.rowIds.includes(r.id));
+      if (rows.length >= 2) {
+        await copyText(buildDiffAnalysisPrompt(dm.pid, rows), `已复制 ${rows.length} 条实验对比给 AI`);
       }
       return;
     }
@@ -4539,13 +5074,42 @@
       render(); return;
     }
 
+    const clearTlSel = t.closest("[data-clear-tl-sel]");
+    if (clearTlSel) {
+      const pid = clearTlSel.getAttribute("data-clear-tl-sel");
+      state.selectedTlKeys[pid] = [];
+      render(); return;
+    }
+
+    const copyTlSel = t.closest("[data-copy-tl-sel]");
+    if (copyTlSel) {
+      const pid = copyTlSel.getAttribute("data-copy-tl-sel");
+      const checkedSet = new Set(state.selectedTlKeys[pid] || []);
+      const items = getTimelinePool(pid).filter(x => checkedSet.has(x.selKey)).map(x => x.it);
+      if (items.length) {
+        await copyText(buildTimelineCopyPrompt(pid, items), `已复制 ${items.length} 条日志给 AI`);
+      }
+      return;
+    }
+
+    const copyTlOne = t.closest("[data-copy-tl-one]");
+    if (copyTlOne) {
+      const pid = copyTlOne.getAttribute("data-pid");
+      const idx = Number(copyTlOne.getAttribute("data-copy-tl-one"));
+      const entry = getTimelinePool(pid)[idx];
+      if (entry && entry.it) {
+        await copyText(buildTimelineCopyPrompt(pid, [entry.it]), "已复制日志给 AI");
+      }
+      return;
+    }
+
     const copyReviewBtn = t.closest("[data-copy-rec-review]");
     if (copyReviewBtn) {
       const pid = copyReviewBtn.getAttribute("data-copy-rec-review");
       const rid = copyReviewBtn.getAttribute("data-rid");
       const pdata = state.local && state.local.data_by_project && state.local.data_by_project[pid];
       const row = pdata && pdata.records && (pdata.records.rows || []).find(r => r.id === rid);
-      if (row) await copyText(buildRecordReviewPrompt(pid, row), "已复制复盘指令");
+      if (row) await copyText(buildRecordReviewPrompt(pid, row), "已复制实验信息给 AI");
       return;
     }
 
@@ -4623,13 +5187,26 @@
       const rid = t.getAttribute("data-rec-chk");
       const cur = (state.selectedRecordIds[pid] || []).slice();
       if (t.checked) {
-        if (cur.length >= 3) { t.checked = false; toast("最多勾选 3 条并排对比"); return; }
+        if (cur.length >= 5) { t.checked = false; toast("最多勾选 5 条并排对比"); return; }
         if (!cur.includes(rid)) cur.push(rid);
       } else {
         const idx = cur.indexOf(rid);
         if (idx >= 0) cur.splice(idx, 1);
       }
       state.selectedRecordIds[pid] = cur;
+      render(); return;
+    }
+    if (t.hasAttribute("data-tl-chk")) {
+      const pid = t.getAttribute("data-pid");
+      const skey = t.getAttribute("data-tl-chk");
+      const cur = (state.selectedTlKeys[pid] || []).slice();
+      if (t.checked) {
+        if (!cur.includes(skey)) cur.push(skey);
+      } else {
+        const idx = cur.indexOf(skey);
+        if (idx >= 0) cur.splice(idx, 1);
+      }
+      state.selectedTlKeys[pid] = cur;
       render(); return;
     }
     if (t.hasAttribute("data-search-scope") && state.searchModal) {
