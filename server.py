@@ -15,6 +15,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import threading
 import urllib.parse
 from datetime import datetime
@@ -24,7 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from remote_probe import RemoteProbeManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "0.5.11"
+APP_VERSION = "0.6.6"
 MAX_POST_BYTES = 2 * 1024 * 1024
 
 
@@ -437,6 +438,262 @@ class BoardContext:
             srv["disks"] = new_disks
             _atomic_write_json(cfg_path, doc)
             return 200, {"ok": True, "server_id": sid, "disks": new_disks, "servers": servers}
+
+    def save_server(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically create or update a server in config/servers.json (+ gitignored local secret for password auth)."""
+        orig_id = str(body.get("orig_id") or "").strip()
+        req_id = str(body.get("id") or "").strip()
+        name = str(body.get("name") or "").strip()
+        ssh_host = str(body.get("ssh_host") or "").strip()
+        host = str(body.get("host") or "").strip()
+        user = str(body.get("user") or "").strip()
+        port_raw = str(body.get("port") if body.get("port") is not None else "").strip()
+        auth = str(body.get("auth") or "key").strip().lower()
+        if auth not in ("key", "password"):
+            auth = "key"
+        key_path = str(body.get("key_path") or "").strip()
+        password = str(body.get("password") or "")
+        proxy_jump = str(body.get("proxy_jump") or "").strip()
+        rdir = str(body.get("remote_board_dir") or "").strip()
+
+        if not name:
+            return 400, {"ok": False, "error": "请填写服务器名称（如 RTX 3090 / A800）"}
+        if not ssh_host and not host:
+            return 400, {"ok": False, "error": "请填写 IP/Host 或 SSH Alias"}
+        if host and not user:
+            return 400, {"ok": False, "error": "请填写 SSH 用户名"}
+        for val_label, val_txt in (
+            ("名称", name),
+            ("IP/Host", host),
+            ("用户名", user),
+            ("SSH Alias", ssh_host),
+            ("私钥路径", key_path),
+            ("跳板机", proxy_jump),
+            ("远端看板目录", rdir),
+        ):
+            if any(ch in val_txt for ch in ("\n", "\r", "\x00")):
+                return 400, {"ok": False, "error": "{}包含非法字符".format(val_label)}
+
+        port_num: Optional[int] = None
+        if port_raw:
+            if not port_raw.isdigit() or not (1 <= int(port_raw) <= 65535):
+                return 400, {"ok": False, "error": "端口须为 1–65535 的整数"}
+            port_num = int(port_raw)
+
+        raw_disks = body.get("disks")
+        parsed_disks: Optional[List[str]] = None
+        if raw_disks is not None:
+            items = raw_disks if isinstance(raw_disks, list) else re.split(r"[,，\s]+", str(raw_disks))
+            cleaned: List[str] = []
+            seen_d: Set[str] = set()
+            for item in items:
+                p = str(item or "").strip()
+                if not p:
+                    continue
+                if len(p) > 240 or any(ch in p for ch in ("\n", "\r", "\x00")):
+                    return 400, {"ok": False, "error": "磁盘路径包含非法字符或过长"}
+                if not (p.startswith("/") or p == "~" or p.startswith("~/")):
+                    return 400, {"ok": False, "error": "磁盘路径需以 / 或 ~ 开头（如 /data、/home）"}
+                if len(p) > 1 and p.endswith("/"):
+                    p = p.rstrip("/") or "/"
+                if p not in seen_d:
+                    seen_d.add(p)
+                    cleaned.append(p)
+                if len(cleaned) > 8:
+                    return 400, {"ok": False, "error": "单台服务器最多配置 8 个监控路径"}
+            parsed_disks = cleaned
+
+        cfg_path = self.servers_cfg_path()
+        sec_path = self.servers_secrets_path()
+        lock_path = os.path.join(os.path.dirname(cfg_path), ".servers.lock")
+        created = False
+        with _file_lock(lock_path):
+            doc, err = _read_json_safe(cfg_path, {"servers": []})
+            if err or not isinstance(doc, dict):
+                return 500, {"ok": False, "error": err or "servers.json 格式异常"}
+            servers: List[Dict[str, Any]] = doc.setdefault("servers", [])
+
+            target_idx = -1
+            if orig_id:
+                target_idx = next((i for i, s in enumerate(servers) if s.get("id") == orig_id), -1)
+                if target_idx < 0:
+                    return 404, {"ok": False, "error": "未找到服务器: {}".format(orig_id)}
+                sid = orig_id
+                srv = servers[target_idx]
+            else:
+                existing_ids = {str(s.get("id") or "") for s in servers}
+                if req_id:
+                    if not re.match(r"^[A-Za-z0-9_-]{1,40}$", req_id):
+                        return 400, {"ok": False, "error": "服务器 ID 仅支持英文、数字、- 和 _"}
+                    if req_id in existing_ids:
+                        return 400, {"ok": False, "error": "服务器 ID 已存在: {}".format(req_id)}
+                    sid = req_id
+                else:
+                    slug = re.sub(r"[^a-z0-9]+", "-", (name or host or ssh_host).lower()).strip("-")[:24]
+                    base_id = (slug if slug.startswith("gpu-") else ("gpu-" + slug)) if slug else "gpu-srv"
+                    sid = base_id
+                    seq = 2
+                    while sid in existing_ids:
+                        sid = "{}-{}".format(base_id, seq)
+                        seq += 1
+                srv = {"id": sid}
+                servers.append(srv)
+                created = True
+
+            srv["name"] = name
+            if rdir:
+                srv["remote_board_dir"] = rdir
+            else:
+                srv.pop("remote_board_dir", None)
+            if ssh_host:
+                srv["ssh_host"] = ssh_host
+            else:
+                srv.pop("ssh_host", None)
+
+            # Real credentials entered in UI replace any mock demo flag
+            srv.pop("mock", None)
+            srv.pop("mock_offline", None)
+            srv.pop("mock_offline_reason", None)
+
+            if host or user or auth or key_path or proxy_jump:
+                ssh_obj: Dict[str, Any] = {}
+                if host:
+                    ssh_obj["host"] = host
+                if port_num is not None:
+                    ssh_obj["port"] = port_num
+                if user:
+                    ssh_obj["user"] = user
+                ssh_obj["auth"] = auth
+                if auth == "key" and key_path:
+                    ssh_obj["key_path"] = key_path
+                if proxy_jump:
+                    ssh_obj["proxy_jump"] = proxy_jump
+                srv["ssh"] = ssh_obj
+            else:
+                srv.pop("ssh", None)
+
+            if parsed_disks is not None or created:
+                disk_list = parsed_disks if parsed_disks is not None else []
+                old_map = {
+                    str(d.get("mount", "")).strip(): d
+                    for d in srv.get("disks", [])
+                    if isinstance(d, dict) and d.get("mount")
+                }
+                new_disks: List[Dict[str, Any]] = []
+                for idx_d, m in enumerate(disk_list):
+                    prev = old_map.get(m, {})
+                    entry: Dict[str, Any] = {"mount": m}
+                    if idx_d == 0:
+                        entry["primary"] = True
+                    entry["warn_gb"] = prev.get("warn_gb", 100)
+                    entry["danger_gb"] = prev.get("danger_gb", 50)
+                    new_disks.append(entry)
+                srv["disks"] = new_disks
+
+            _atomic_write_json(cfg_path, doc)
+
+            # Maintain local-only gitignored password secrets safely (chmod 600)
+            if auth == "password" and password:
+                sec_doc, _ = _read_json_safe(sec_path, {})
+                if not isinstance(sec_doc, dict):
+                    sec_doc = {}
+                sec_entry = sec_doc.get(sid) if isinstance(sec_doc.get(sid), dict) else {}
+                sec_entry["password"] = password
+                sec_doc[sid] = sec_entry
+                _atomic_write_json(sec_path, sec_doc)
+                try:
+                    os.chmod(sec_path, 0o600)
+                except OSError:
+                    pass
+            elif auth == "key" and os.path.isfile(sec_path):
+                sec_doc, _ = _read_json_safe(sec_path, {})
+                if isinstance(sec_doc, dict) and sid in sec_doc:
+                    sec_doc.pop(sid, None)
+                    _atomic_write_json(sec_path, sec_doc)
+                    try:
+                        os.chmod(sec_path, 0o600)
+                    except OSError:
+                        pass
+
+        self.probe_mgr.evict_server_cache(sid, remove_disk=False)
+        _, merged_servers, _, _ = self.load_configs()
+        return 200, {"ok": True, "server_id": sid, "created": created, "servers": merged_servers}
+
+    def delete_server(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically delete a server, its local secret/cache, and any project references."""
+        sid = str(body.get("server_id") or "").strip()
+        if not sid:
+            return 400, {"ok": False, "error": "缺少 server_id"}
+
+        cfg_path = self.servers_cfg_path()
+        sec_path = self.servers_secrets_path()
+        srv_lock = os.path.join(os.path.dirname(cfg_path), ".servers.lock")
+        with _file_lock(srv_lock):
+            doc, err = _read_json_safe(cfg_path, {"servers": []})
+            if err or not isinstance(doc, dict):
+                return 500, {"ok": False, "error": err or "servers.json 格式异常"}
+            servers: List[Dict[str, Any]] = doc.get("servers", [])
+            next_servers = [s for s in servers if s.get("id") != sid]
+            if len(next_servers) == len(servers):
+                return 404, {"ok": False, "error": "未找到服务器: {}".format(sid)}
+            doc["servers"] = next_servers
+            _atomic_write_json(cfg_path, doc)
+
+            if os.path.isfile(sec_path):
+                sec_doc, _ = _read_json_safe(sec_path, {})
+                if isinstance(sec_doc, dict) and sid in sec_doc:
+                    sec_doc.pop(sid, None)
+                    _atomic_write_json(sec_path, sec_doc)
+
+        # Clean up references in config/projects.json
+        pcfg_path = self.projects_cfg_path()
+        proj_lock = os.path.join(os.path.dirname(pcfg_path), ".projects.lock")
+        with _file_lock(proj_lock):
+            pdoc, perr = _read_json_safe(pcfg_path, {"projects": []})
+            if not perr and isinstance(pdoc, dict):
+                changed = False
+                for p in pdoc.get("projects", []):
+                    if isinstance(p, dict) and isinstance(p.get("servers"), list) and sid in p["servers"]:
+                        p["servers"] = [x for x in p["servers"] if x != sid]
+                        changed = True
+                if changed:
+                    _atomic_write_json(pcfg_path, pdoc)
+
+        self.probe_mgr.evict_server_cache(sid, remove_disk=True)
+        _, merged_servers, projects, _ = self.load_configs()
+        return 200, {"ok": True, "server_id": sid, "servers": merged_servers, "projects": projects}
+
+    def update_project_servers(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Atomically update a project's bound servers list in config/projects.json."""
+        pid = str(body.get("project_id") or "").strip()
+        raw_srvs = body.get("servers")
+        if not pid or not isinstance(raw_srvs, list):
+            return 400, {"ok": False, "error": "无效的关联服务器参数"}
+
+        _, all_servers, _, _ = self.load_configs()
+        valid_ids = {str(s.get("id") or "") for s in all_servers if isinstance(s, dict)}
+        cleaned: List[str] = []
+        seen: Set[str] = set()
+        for item in raw_srvs:
+            sid = str(item or "").strip()
+            if sid and sid in valid_ids and sid not in seen:
+                seen.add(sid)
+                cleaned.append(sid)
+
+        pcfg_path = self.projects_cfg_path()
+        proj_lock = os.path.join(os.path.dirname(pcfg_path), ".projects.lock")
+        with _file_lock(proj_lock):
+            pdoc, perr = _read_json_safe(pcfg_path, {"projects": []})
+            if perr or not isinstance(pdoc, dict):
+                return 500, {"ok": False, "error": perr or "projects.json 格式异常"}
+            projects: List[Dict[str, Any]] = pdoc.get("projects", [])
+            proj = next((p for p in projects if p.get("id") == pid), None)
+            if not proj:
+                return 404, {"ok": False, "error": "未找到项目: {}".format(pid)}
+            proj["servers"] = cleaned
+            _atomic_write_json(pcfg_path, pdoc)
+
+        return 200, {"ok": True, "project_id": pid, "servers": cleaned, "projects": projects}
 
     def toggle_roadmap_step(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """Atomically toggle a roadmap step status in data/<pid>/project.json."""
@@ -856,7 +1113,7 @@ def make_handler(ctx: BoardContext):
                 project_id = (qs.get("project_id") or [""])[0]
                 server_id = (qs.get("server_id") or [""])[0].strip()
                 force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
-                _, servers, projects, _ = ctx.load_configs()
+                settings, servers, projects, _ = ctx.load_configs()
 
                 if server_id:
                     target_servers = [s for s in servers if s.get("id") == server_id]
@@ -867,12 +1124,35 @@ def make_handler(ctx: BoardContext):
                 else:
                     target_servers = list(servers)
 
+                srv_name_map = {
+                    str(s.get("id") or ""): str(s.get("name") or "")
+                    for s in servers
+                    if isinstance(s, dict)
+                }
                 projects_by_server: Dict[str, List[Dict[str, Any]]] = {}
                 for proj in projects:
                     if proj.get("archived"):
                         continue
+                    pdir = ctx.resolve_project_dir(settings, proj)
+                    pdoc, _ = _read_json_safe(os.path.join(pdir, "project.json"), {})
+                    raw_repo = pdoc.get("remote_repo") if isinstance(pdoc, dict) else None
                     for sid in proj.get("servers", []):
-                        projects_by_server.setdefault(sid, []).append(proj)
+                        repo_paths: List[str] = []
+                        if isinstance(raw_repo, str) and raw_repo.strip():
+                            repo_paths = [raw_repo.strip()]
+                        elif isinstance(raw_repo, list):
+                            repo_paths = [str(x).strip() for x in raw_repo if str(x or "").strip()]
+                        elif isinstance(raw_repo, dict):
+                            val = raw_repo.get(sid)
+                            if val is None and srv_name_map.get(sid):
+                                val = raw_repo.get(srv_name_map[sid])
+                            if isinstance(val, str) and val.strip():
+                                repo_paths = [val.strip()]
+                            elif isinstance(val, list):
+                                repo_paths = [str(x).strip() for x in val if str(x or "").strip()]
+                        p_entry = dict(proj)
+                        p_entry["remote_repos"] = repo_paths
+                        projects_by_server.setdefault(sid, []).append(p_entry)
 
                 results = ctx.probe_mgr.probe_servers(
                     target_servers, projects_by_server, force=force
@@ -986,6 +1266,21 @@ def make_handler(ctx: BoardContext):
 
             if path == "/api/servers/disks":
                 status, res = ctx.update_server_disks(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/servers/save":
+                status, res = ctx.save_server(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/servers/delete":
+                status, res = ctx.delete_server(body)
+                self._send_json(res, status=status)
+                return
+
+            if path == "/api/projects/servers":
+                status, res = ctx.update_project_servers(body)
                 self._send_json(res, status=status)
                 return
 

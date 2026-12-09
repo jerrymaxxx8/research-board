@@ -795,7 +795,7 @@
     font-size: 11px; line-height: 1.5; color: var(--ink-3);
     background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border-soft);
   }
-  .rec-name-cell { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .rec-name-cell { font-weight: 600; color: var(--ink); white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
   .rec-tag-cell { width: 170px; cursor: text; }
   .rec-note-cell { color: var(--ink-2); cursor: text; min-width: 180px; }
   .rec-act-cell { width: 86px; text-align: right; white-space: nowrap; padding-left: 6px !important; }
@@ -903,7 +903,28 @@
     display: flex; flex-direction: column; overflow: hidden;
   }
   .modal-diff { width: min(1140px, 95vw); }
+  .modal-md { width: min(520px, 94vw); }
   .modal-sm { width: min(420px, 92vw); }
+  .form-grid { display: flex; flex-direction: column; gap: 11px; }
+  .form-row-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .form-row-3 { display: grid; grid-template-columns: minmax(0, 2fr) 86px minmax(0, 1.3fr); gap: 10px; }
+  .form-fld { display: flex; flex-direction: column; gap: 5px; }
+  .form-lbl { font-size: 12px; color: var(--ink-2); font-weight: 500; }
+  .form-hint { font-size: 11.5px; color: var(--ink-3); line-height: 1.45; }
+  .seg-group { display: inline-flex; gap: 6px; }
+  .srv-pick-list { display: flex; flex-direction: column; gap: 7px; }
+  .srv-pick-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); cursor: pointer;
+    transition: border-color 0.12s, background-color 0.12s;
+  }
+  .srv-pick-item:hover { border-color: var(--border-strong); background: var(--panel-hover); }
+  .srv-pick-item.on { border-color: var(--green-bd); background: var(--green-bg); }
+  .srv-pick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .srv-pick-top { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .srv-pick-sub { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn-danger { color: var(--red-soft); border-color: var(--red-bd); background: var(--red-bg); }
+  .btn-danger:hover { background: rgba(248, 113, 113, 0.22); color: var(--ink); }
   .modal-search { width: min(680px, 94vw); max-height: 80vh; }
   .search-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 9px; }
   .search-in-row { display: flex; align-items: center; gap: 8px; }
@@ -1081,6 +1102,9 @@
     tlShowArch: {},                       // { pid: bool }
     highlightTlKey: null,                 // "pid|ts|idx" for search jump highlight
     searchModal: null,                    // { query, type: "all"|"records"|"timeline", scope: "all"|"current", loadingArch }
+    srvModal: null,                       // { origId, name, host, port, user, auth, key_path, password, hasSavedPassword, showPwd, disks, remote_board_dir, proxy_jump, ssh_host, confirmDelete, saving, returnTo }
+    onboardModal: null,                   // { selectedIds: [] }
+    projSrvModal: null,                   // { pid, selectedIds: [], saving }
   };
 
   let toastTimer = null;
@@ -1120,7 +1144,7 @@
   function isUserEditingInput() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return true;
-    if (state.todoEditingId || state.diskEditServerId || state.recTagEdit || state.recNoteEdit || state.renameModal || state.searchModal) return true;
+    if (state.todoEditingId || state.diskEditServerId || state.recTagEdit || state.recNoteEdit || state.renameModal || state.searchModal || state.srvModal || state.onboardModal || state.projSrvModal) return true;
     return false;
   }
 
@@ -2023,6 +2047,8 @@
     out.ssh_cmd = sshCmd;
     if (rdir) out.remote_board_dir = rdir;
     if (workDir) out.work_dir = workDir;
+    const mnts = (srvCfg.disks || []).map(d => d && d.mount).filter(Boolean);
+    if (mnts.length) out.disks = mnts;
     return out;
   }
 
@@ -2101,7 +2127,7 @@
           const pname = g.project_id ? projectShortName(g.project_id) : "我的任务";
           const exp = g.exp_label || g.owner_label || "";
           ownerTxt = exp && exp !== g.project_id ? `${pname} · ${exp}` : pname;
-          ownerTip = ownerTxt;
+          ownerTip = g.tracked === false ? `${ownerTxt}（按项目目录识别，未走 run_track）` : ownerTxt;
         } else if (st === "others") {
           ownerTxt = "占用";
           ownerTip = g.owner_label ? `占用（${g.owner_label}）` : "占用";
@@ -2239,6 +2265,7 @@
             <div class="srv-stats mono">
               ${retryBtnHtml}
               ${sshBtnHtml}
+              <button class="srv-ssh-btn" data-open-srv-modal="${esc(srvCfg.id)}" title="编辑或删除该服务器">编辑</button>
               <span class="srv-ctrls">
                 <button class="srv-btn" data-srv-move="${esc(srvCfg.id)}" data-dir="up" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>
                 <button class="srv-btn" data-srv-move="${esc(srvCfg.id)}" data-dir="down" ${idx === ordered.length - 1 ? "disabled" : ""} title="下移">↓</button>
@@ -2259,8 +2286,9 @@
       <section class="box">
         <div class="box-head">
           <div class="box-title"><span class="box-ico">${UI_ICONS.server}</span>服务器资源 <span class="box-meta mono">(${ordered.length})</span></div>
+          <button class="btn btn-sm" data-open-srv-modal="new">+ 添加服务器</button>
         </div>
-        ${cards || `<div class="box-body"><div class="empty-calm">尚未配置服务器</div></div>`}
+        ${cards || `<div class="box-body"><div class="empty-calm">尚未配置服务器，点右上角「+ 添加服务器」快速录入。</div></div>`}
       </section>
     `;
   }
@@ -2379,21 +2407,58 @@
     return `${dtPart}${title}${tagTxt}${parts ? "：" + parts : ""}`;
   }
 
-  function buildOnboardPrompt() {
+  function buildOnboardPrompt(selectedServerIds) {
     const { guidePath, boardRoot } = getBoardCliPaths();
-    const existingSrvs = ((state.local && state.local.servers) || [])
-      .map(s => `${s.name} (\`${s.id}\`)`)
-      .join("、");
-    return [
-      "请帮我把当前项目（以及涉及的新服务器）接入本地 Research Board 看板。",
+    const allSrvs = (state.local && state.local.servers) || [];
+    const chosenIds = Array.isArray(selectedServerIds) ? selectedServerIds : [];
+    const chosenSrvs = chosenIds
+      .map(sid => allSrvs.find(s => s.id === sid))
+      .filter(Boolean);
+
+    const lines = [
+      "请帮我把当前项目接入本地 Research Board 看板。",
       "",
       "Research Board 是我本地的科研项目看板，用来统一追踪项目路线、远端 GPU 任务与日志、实验记录、待拍板决定和里程碑时间线。",
       `- 看板根目录：\`${boardRoot || "research-board"}\``,
       `- 协作说明与 CLI 用法（先读再操作）：\`${guidePath}\``,
-      existingSrvs ? `- 已登记服务器：${existingSrvs}` : "- 当前尚未登记服务器",
+    ];
+
+    if (chosenSrvs.length > 0) {
+      const idList = chosenSrvs.map(s => s.id).join(",");
+      lines.push(`- 本项目关联服务器（init 时填 \`--servers "${idList}"\`）：${chosenSrvs.map(s => `${s.name} (\`${s.id}\`)`).join("、")}`);
+      const payloads = chosenSrvs.map(s => {
+        const live = state.remote && state.remote.servers ? state.remote.servers[s.id] : null;
+        return buildServerSshPayload(s, live) || { server_id: s.id, name: s.name || s.id };
+      });
+      lines.push(
+        "",
+        "### 关联服务器完整 SSH 信息（可直接连接）",
+        "```json",
+        JSON.stringify(payloads.length === 1 ? payloads[0] : payloads, null, 2),
+        "```"
+      );
+      const missingDirSrvs = chosenSrvs.filter(s => !String(s.remote_board_dir || "").trim());
+      if (missingDirSrvs.length > 0) {
+        const missNames = missingDirSrvs.map(s => `${s.name} (\`${s.id}\`)`).join("、");
+        lines.push(
+          "",
+          `远端目录检查：所选服务器中 ${missNames} 还没填远端看板保存路径，请先问我想建在服务器哪个目录下，确认后再在服务器创建目录、部署 \`run_track.py\` 并同步写回本机 \`config/servers.json\`（用 \`run_track.py --deploy-server <sid> --remote-dir <路径>\` 可自动部署并同步）；已填过路径的服务器核对目录和 \`run_track.py\` 存在即可，并在远端项目根目录写好 \`.board_project\`（内容填本项目 \`id\`，用于识别跑卡归属）。`
+        );
+      } else {
+        lines.push(
+          "",
+          "远端目录检查：所选服务器已填过远端保存路径（见上方 JSON 的 `remote_board_dir`），请先连上去确认目录和 `run_track.py` 是否实际存在——如果还没建好，先问我确认用这个路径还是换别的路径，再部署并同步回本机 `config/servers.json`；另外在远端项目根目录写好 `.board_project`（内容填本项目 `id`，用于识别跑卡归属）。"
+        );
+      }
+    } else {
+      lines.push("- 本项目关联服务器：无（纯写作 / 调研 / 本地项目，暂不绑定 GPU 服务器，默认不建 `records.json`）");
+    }
+
+    lines.push(
       "",
-      "请先结合当前工作区代码/文档了解项目情况，信息不全的地方先问我再登记（不要猜）；参考 `AGENT_GUIDE.md` 完成项目/服务器接入、初始路线与自检即可。",
-    ].join("\n");
+      "请结合当前工作区代码/文档了解项目情况，信息不全的地方先问我再登记（不要猜）；参考 `AGENT_GUIDE.md` 完成项目接入、初始路线与自检即可。"
+    );
+    return lines.join("\n");
   }
 
   function buildBackfillPrompt(pid, runs) {
@@ -2666,10 +2731,10 @@
           }
         }
 
-        // Filter strictly to THIS project's running or failed GPUs (live or cached if offline)
+        // Filter strictly to THIS project's tracked running or failed GPUs (untracked remote_repo matches show on Global Home only)
         const projGpus = gpus.filter(g => {
           const st = normGpuState(g.state);
-          const isSelfActive = (st === "mine" || st === "err") && g.project_id === pid;
+          const isSelfActive = (st === "mine" || st === "err") && g.project_id === pid && g.tracked !== false;
           const hasSelfErr = (pErrByGpu[g.index] || []).length > 0;
           return isSelfActive || hasSelfErr;
         });
@@ -2684,8 +2749,8 @@
           const gFails = pErrByGpu[g.index] || [];
           const hasErr = gFails.length > 0;
           const pct = g.mem_total_gb > 0 ? Math.min(100, Math.round((g.mem_used_gb / g.mem_total_gb) * 100)) : 0;
-          const isSelfRunning = st === "mine" && g.project_id === pid;
-          const isSelfLiveErr = st === "err" && g.project_id === pid;
+          const isSelfRunning = st === "mine" && g.project_id === pid && g.tracked !== false;
+          const isSelfLiveErr = st === "err" && g.project_id === pid && g.tracked !== false;
           const attachCmd = g.tmux_session ? `tmux a -t ${g.tmux_session}` : "";
           const pidTip = g.pid ? `PID ${g.pid}` : "";
 
@@ -2857,9 +2922,21 @@
         <section class="box">
           <div class="box-head">
             <div class="box-title"><span class="box-ico">${UI_ICONS.server}</span>远端运行 <span class="box-meta mono">(${summaryParts})</span></div>
-            <button class="link-subtle" data-nav-home title="前往全局总览查看完整机器卡况与空卡">全局全卡 ↗</button>
+            <div style="display:inline-flex;align-items:center;gap:10px;flex-shrink:0;">
+              <button class="btn btn-sm" data-open-proj-srvs="${esc(pid)}" title="选择或取消本项目关联的服务器">关联服务器</button>
+              <button class="link-subtle" data-nav-home title="前往全局总览查看完整机器卡况与空卡">全局全卡 ↗</button>
+            </div>
           </div>
           ${activeSrvBlocks.length > 0 ? activeSrvBlocks.join("") : calmBodyHtml}
+        </section>
+      `;
+    } else {
+      runsBoxHtml = `
+        <section class="box">
+          <div class="box-head" style="border-bottom:none;">
+            <div class="box-title"><span class="box-ico">${UI_ICONS.server}</span>远端运行 <span class="box-meta">（未关联服务器）</span></div>
+            <button class="btn btn-sm" data-open-proj-srvs="${esc(pid)}" title="为本项目关联 GPU 服务器">关联服务器</button>
+          </div>
         </section>
       `;
     }
@@ -3112,7 +3189,7 @@
             <button type="button" class="rec-pin-btn ${isPinned ? "on" : ""}" data-pin-rec="${esc(r.id)}" data-pid="${esc(pid)}" data-pinned="${isPinned ? "1" : "0"}" title="${isPinned ? "取消置顶" : "置顶该记录"}">${PIN_SVG}</button>
           </td>
           <td class="rec-date-cell mono" title="${esc(dateTip)}">${esc(dateStr)}${durStr ? `<span class="rec-dur">${esc(durStr)}</span>` : ""}</td>
-          <td class="rec-name-cell">${esc(expName)}</td>
+          <td class="rec-name-cell" title="${esc(expName)}">${esc(expName)}</td>
           <td class="rec-tag-cell" data-stop-row>${tagCellInner}</td>
           <td class="rec-note-cell" data-stop-row>${noteCellInner}</td>
           <td class="rec-act-cell" data-stop-row>
@@ -3817,6 +3894,240 @@
     `;
   }
 
+  function renderServerPickList(selectedIds, toggleAttr) {
+    const ordered = getOrderedServers();
+    const selSet = new Set(selectedIds || []);
+    if (!ordered.length) {
+      return `<div class="empty-calm" style="padding:14px 10px;">当前尚未添加任何服务器，可点下方「+ 添加新服务器」快速录入。</div>`;
+    }
+    return `
+      <div class="srv-pick-list">
+        ${ordered.map(s => {
+          const isOn = selSet.has(s.id);
+          const ssh = (s.ssh && typeof s.ssh === "object") ? s.ssh : {};
+          const authLbl = String(ssh.auth || "key").toLowerCase() === "password" ? "密码" : "密钥";
+          const addr = ssh.host
+            ? `${ssh.user ? ssh.user + "@" : ""}${ssh.host}${ssh.port && Number(ssh.port) !== 22 ? ":" + ssh.port : ""}`
+            : (s.ssh_host || "未填地址");
+          const live = state.remote && state.remote.servers ? state.remote.servers[s.id] : null;
+          return `
+            <div class="srv-pick-item ${isOn ? "on" : ""}" ${toggleAttr}="${esc(s.id)}">
+              <input type="checkbox" ${isOn ? "checked" : ""} style="pointer-events:none;" />
+              <div class="srv-pick-main">
+                <div class="srv-pick-top">
+                  <span>${esc(s.name || s.id)}</span>
+                  <span class="pill gray">${authLbl}</span>
+                  ${live ? renderConnBadge(s.id, live) : ""}
+                </div>
+                <div class="srv-pick-sub mono">${esc(addr)} · id: ${esc(s.id)}</div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function openServerModal(sidOrNew, returnTo) {
+    if (!sidOrNew || sidOrNew === "new") {
+      state.srvModal = {
+        origId: "",
+        name: "",
+        host: "",
+        port: "",
+        user: "",
+        auth: "key",
+        key_path: "",
+        password: "",
+        hasSavedPassword: false,
+        showPwd: false,
+        disks: "",
+        remote_board_dir: "",
+        proxy_jump: "",
+        ssh_host: "",
+        confirmDelete: false,
+        saving: false,
+        returnTo: returnTo || null,
+      };
+    } else {
+      const srv = ((state.local && state.local.servers) || []).find(s => s.id === sidOrNew);
+      if (!srv) return;
+      const ssh = (srv.ssh && typeof srv.ssh === "object") ? srv.ssh : {};
+      const auth = String(ssh.auth || "key").toLowerCase() === "password" ? "password" : "key";
+      const disksStr = (srv.disks || []).map(d => d && d.mount).filter(Boolean).join(", ");
+      state.srvModal = {
+        origId: srv.id,
+        name: srv.name || srv.id,
+        host: ssh.host || "",
+        port: ssh.port != null ? String(ssh.port) : "",
+        user: ssh.user || "",
+        auth,
+        key_path: ssh.key_path || "",
+        password: "",
+        hasSavedPassword: auth === "password" && !!String(ssh.password || ""),
+        showPwd: false,
+        disks: disksStr,
+        remote_board_dir: srv.remote_board_dir || "",
+        proxy_jump: ssh.proxy_jump || "",
+        ssh_host: srv.ssh_host || "",
+        confirmDelete: false,
+        saving: false,
+        returnTo: returnTo || null,
+      };
+    }
+    render();
+  }
+
+  function renderServerModal() {
+    const m = state.srvModal;
+    if (!m) return "";
+    const isEdit = !!m.origId;
+    return `
+      <div class="modal-backdrop" data-close-srv-modal>
+        <div class="modal modal-md" data-stop-prop>
+          <div class="modal-head">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-weight:700;">${isEdit ? "编辑服务器" : "添加服务器"}</span>
+              ${isEdit ? `<span class="box-meta mono">${esc(m.origId)}</span>` : ""}
+            </div>
+            <button type="button" class="icon-btn" data-close-srv-modal>✕</button>
+          </div>
+          <form id="srv-modal-form" autocomplete="off">
+            <div class="modal-body">
+              <div class="form-grid">
+                <div class="form-fld">
+                  <label class="form-lbl">显示名（GPU 型号）</label>
+                  <input id="srv-in-name" data-srv-field="name" placeholder="如 RTX 3090 / A800 / A6000" value="${esc(m.name)}" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="form-row-3">
+                  <div class="form-fld">
+                    <label class="form-lbl">IP / Host</label>
+                    <input data-srv-field="host" class="mono" placeholder="10.0.1.21" value="${esc(m.host)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                  <div class="form-fld">
+                    <label class="form-lbl">端口（可选）</label>
+                    <input data-srv-field="port" class="mono" placeholder="默认 22" value="${esc(m.port)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                  <div class="form-fld">
+                    <label class="form-lbl">用户名</label>
+                    <input data-srv-field="user" class="mono" placeholder="如 root / ubuntu" value="${esc(m.user)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="form-fld">
+                  <label class="form-lbl">认证方式</label>
+                  <div class="seg-group">
+                    <button type="button" class="btn btn-sm ${m.auth === "key" ? "btn-accent" : ""}" data-srv-auth="key">密钥 (key)</button>
+                    <button type="button" class="btn btn-sm ${m.auth === "password" ? "btn-accent" : ""}" data-srv-auth="password">密码 (password)</button>
+                  </div>
+                </div>
+                ${m.auth === "key" ? `
+                  <div class="form-fld">
+                    <label class="form-lbl">私钥路径（可选）</label>
+                    <input data-srv-field="key_path" class="mono" placeholder="如 ~/.ssh/id_ed25519（留空走本机默认密钥）" value="${esc(m.key_path)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                ` : `
+                  <div class="form-fld">
+                    <label class="form-lbl">SSH 密码${m.hasSavedPassword ? ` <span style="color:var(--green);font-weight:400;">（本机已存，留空保持不变）</span>` : ""}</label>
+                    <div style="display:flex;gap:6px;">
+                      <input type="${m.showPwd ? "text" : "password"}" data-srv-field="password" class="mono" style="flex:1;" placeholder="${m.hasSavedPassword ? "留空则保留原密码..." : "输入 SSH 登录密码"}" value="${esc(m.password)}" autocomplete="new-password" />
+                      <button type="button" class="btn btn-sm" data-srv-toggle-pwd>${m.showPwd ? "隐藏" : "显示"}</button>
+                    </div>
+                    <div class="form-hint">密码仅保存在本机已忽略 Git 的私密文件中（用于一键复制给 AI）；看板自动实时看卡需配免密公钥。</div>
+                  </div>
+                `}
+                <div class="form-fld">
+                  <label class="form-lbl">监控磁盘路径（可选，逗号分隔）</label>
+                  <input data-srv-field="disks" class="mono" placeholder="如 /data, /home（留空可稍后在卡片上点击添加）" value="${esc(m.disks)}" autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="form-row-2">
+                  <div class="form-fld">
+                    <label class="form-lbl">远端看板目录（可选）</label>
+                    <input data-srv-field="remote_board_dir" class="mono" placeholder="如 ~/.research_board（留空首次部署自动创建）" value="${esc(m.remote_board_dir)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                  <div class="form-fld">
+                    <label class="form-lbl">跳板机（可选）</label>
+                    <input data-srv-field="proxy_jump" class="mono" placeholder="如 user@jump-host" value="${esc(m.proxy_jump)}" autocomplete="off" spellcheck="false" />
+                  </div>
+                </div>
+                <div class="form-fld">
+                  <label class="form-lbl">SSH Alias（可选，~/.ssh/config 别名）</label>
+                  <input data-srv-field="ssh_host" class="mono" placeholder="如已配 ~/.ssh/config 可直接填别名" value="${esc(m.ssh_host)}" autocomplete="off" spellcheck="false" />
+                </div>
+              </div>
+            </div>
+            <div class="modal-foot" style="justify-content:space-between;">
+              <div>
+                ${isEdit ? `<button type="button" class="btn btn-sm btn-danger" data-srv-delete-btn ${m.saving ? "disabled" : ""}>${m.confirmDelete ? "再次点击确认删除" : "删除服务器"}</button>` : ""}
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="btn" data-close-srv-modal>取消</button>
+                <button type="submit" class="btn btn-accent" ${m.saving ? "disabled" : ""}>${m.saving ? "保存中…" : "保存并连接"}</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderOnboardModal() {
+    const om = state.onboardModal;
+    if (!om) return "";
+    const n = (om.selectedIds || []).length;
+    return `
+      <div class="modal-backdrop" data-close-onboard>
+        <div class="modal modal-md" data-stop-prop>
+          <div class="modal-head">
+            <span style="font-weight:700;">接入新项目</span>
+            <button type="button" class="icon-btn" data-close-onboard>✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="form-hint" style="margin-bottom:10px;">勾选新项目要关联的服务器（纯写作/本地项目可不选），点击下方按钮将自动复制含完整 SSH 信息的接入引导给 AI：</div>
+            ${renderServerPickList(om.selectedIds, "data-onboard-srv-toggle")}
+            <div style="margin-top:10px;">
+              <button type="button" class="btn btn-sm" data-open-srv-from="onboard">+ 添加新服务器</button>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn" data-close-onboard>取消</button>
+            <button type="button" class="btn btn-accent" data-confirm-onboard-copy>${n > 0 ? `复制接入指令 (已选 ${n} 台)` : "复制接入指令 (无服务器)"}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderProjSrvModal() {
+    const pm = state.projSrvModal;
+    if (!pm) return "";
+    const pCfg = ((state.local && state.local.projects) || []).find(p => p.id === pm.pid) || {};
+    const n = (pm.selectedIds || []).length;
+    return `
+      <div class="modal-backdrop" data-close-proj-srvs>
+        <div class="modal modal-md" data-stop-prop>
+          <div class="modal-head">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-weight:700;">关联服务器</span>
+              <span class="box-meta">${esc(pCfg.name || pm.pid)}</span>
+            </div>
+            <button type="button" class="icon-btn" data-close-proj-srvs>✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="form-hint" style="margin-bottom:10px;">勾选或取消本项目关联的服务器，保存后自动同步到远端运行、复制上下文及所有相关指令：</div>
+            ${renderServerPickList(pm.selectedIds, "data-projsrv-toggle")}
+            <div style="margin-top:10px;">
+              <button type="button" class="btn btn-sm" data-open-srv-from="projSrv" data-pid="${esc(pm.pid)}">+ 添加新服务器</button>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn" data-close-proj-srvs>取消</button>
+            <button type="button" class="btn btn-accent" data-save-proj-srvs ${pm.saving ? "disabled" : ""}>${pm.saving ? "保存中…" : `保存 (${n} 台)`}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   // ------------------------------------------------------------------
   // Copy Handoff Context & Decision Replies
   // ------------------------------------------------------------------
@@ -3824,57 +4135,95 @@
     const isDeep = mode === "deep";
     const pdata = state.local.data_by_project[pid];
     const proj = pdata.project || {};
-    const { cliCmd, guidePath } = getBoardCliPaths();
+    const rec = pdata.records || null;
+    const { guidePath, boardRoot } = getBoardCliPaths();
     const projCfg = ((state.local && state.local.projects) || []).find(p => p.id === pid) || {};
     const boundSrvIds = Array.isArray(projCfg.servers) ? projCfg.servers : [];
     const hasServers = boundSrvIds.length > 0;
+    const stages = Array.isArray(proj.roadmap) ? proj.roadmap : [];
+    const allSrvCfgs = (state.local && state.local.servers) || [];
+
+    const dataAbsDir = boardRoot ? `${boardRoot}/data/${pid}/` : `data/${pid}/`;
+    const recTotal = (rec && Array.isArray(rec.rows)) ? rec.rows.length : 0;
+    const tlTotal = ((pdata.timeline || []).length) + (Number(pdata.archived_timeline_count) || 0);
+    const countDesc = [
+      recTotal ? `共 ${recTotal} 条实验` : "",
+      tlTotal ? `共 ${tlTotal} 条日志` : "",
+    ].filter(Boolean).join("，");
 
     const lines = [
-      `# 项目交接上下文（${isDeep ? "详细版" : "精简版"}）：${proj.title || pid} (id: ${pid})`,
+      `# 项目上下文（${isDeep ? "详细版" : "精简版"}）：${proj.title || pid} (id: ${pid})`,
       "",
       "## 基本信息",
       ...[
-        proj.goal ? `- 目标与口径：${proj.goal}` : "",
-        proj.stage ? `- 当前进度：${proj.stage}` : "",
+        proj.goal ? `- 目标：${proj.goal}` : "",
+        isDeep && rec && rec.baseline_rule ? `- 实验口径：${rec.baseline_rule}` : "",
+        !stages.length && proj.stage ? `- 当前进度：${proj.stage}` : "",
         ...formatProjectMetaLines(proj, null),
-        `- 看板数据：\`data/${pid}/\` ｜ CLI：\`${cliCmd}\``,
+        `- 看板原数据：\`${dataAbsDir}\`${countDesc ? "（" + countDesc + "，下方为重点摘要）" : ""}`,
       ].filter(Boolean),
     ];
 
-    // Associated servers (auto-hidden for non-GPU/writing projects)
+    // Associated servers: full SSH (incl. saved local password) + live free GPUs & disks
     if (hasServers) {
       const srvLines = [];
       for (const sid of boundSrvIds) {
-        const info = getServerSshQuickInfo(sid);
-        if (!info) continue;
-        const parts = [
-          info.sshCmd ? `\`${info.sshCmd}\`` : "（未配置 SSH）",
-          info.authNote ? `${info.authNote}（密码见看板 SSH 按钮）` : "",
-          info.remoteBoardDir ? `远端看板目录 \`${info.remoteBoardDir}\`` : "",
-          info.workDir ? `工作目录 \`${info.workDir}\`` : "",
-        ].filter(Boolean).join(" ｜ ");
-        srvLines.push(`- ${info.name} (\`${sid}\`)：${parts}`);
+        const srvCfg = allSrvCfgs.find(s => s.id === sid) || null;
+        if (!srvCfg) continue;
+        const live = (state.remote && state.remote.servers && state.remote.servers[sid]) || null;
+        const payload = buildServerSshPayload(srvCfg, live);
+        const parts = [];
+        if (payload && payload.ssh_cmd) {
+          parts.push(`\`${payload.ssh_cmd}\``);
+        } else {
+          parts.push("（未配置 SSH）");
+        }
+        if (payload && payload.auth === "password") {
+          if (payload.password && payload.password !== "<请手动补充>") {
+            parts.push(`密码 \`${payload.password}\``);
+          } else {
+            parts.push("密码认证（未存本机密码）");
+          }
+        }
+        if (live) {
+          if (live.online === false) {
+            parts.push(`当前未连接${live.cached && live.fetched_at ? "（缓存 " + fmtSyncStamp(live.fetched_at) + "）" : ""}`);
+          } else {
+            const gpus = live.gpus || [];
+            const freeCnt = gpus.filter(g => normGpuState(g.state) === "idle").length;
+            const validDisks = (live.disks || []).filter(d => d && d.avail_gb != null);
+            const shownDisks = isDeep ? validDisks : validDisks.slice(0, 2);
+            const resBits = [
+              gpus.length ? `空卡 ${freeCnt}/${gpus.length}` : "",
+              ...shownDisks.map(d => `${d.mount} 剩 ${d.avail_gb}G`),
+            ].filter(Boolean).join(" · ");
+            if (resBits) parts.push(resBits);
+          }
+        }
+        if (payload && payload.remote_board_dir) {
+          parts.push(`远端目录 \`${payload.remote_board_dir}\``);
+        } else {
+          parts.push("远端目录未配置");
+        }
+        if (payload && payload.work_dir) {
+          parts.push(`工作目录 \`${payload.work_dir}\``);
+        }
+        srvLines.push(`- ${srvCfg.name || sid} (\`${sid}\`)：${parts.join(" ｜ ")}`);
       }
       if (srvLines.length) {
         lines.push("", "## 关联服务器（可直接 SSH）", ...srvLines);
       }
     }
 
-    // Roadmap: 1-line full stage overview + active steps (compact) OR all stages expanded (deep)
-    const stages = Array.isArray(proj.roadmap) ? proj.roadmap : [];
+    // Roadmap: compact = 1-line overview + active steps; deep = done stages collapsed to 1 line, active/todo expanded
     if (stages.length > 0) {
-      const overviewLine = stages.map(st => {
-        const s = st.status || "todo";
-        const sym = s === "done" ? "✓" : (s === "active" ? "●" : "○");
-        return `${sym} ${st.title}`;
-      }).join(" → ");
-      lines.push("", "## 路线进度", `- 全览：${overviewLine}`);
+      lines.push("", "## 路线进度");
       if (isDeep) {
         for (const st of stages) {
           const s = st.status || "todo";
           const tag = s === "done" ? "已完成" : (s === "active" ? "进行中" : "未开始");
           lines.push(`- **[${tag}] ${st.title}**${st.note ? "（" + st.note + "）" : ""}`);
-          if (Array.isArray(st.steps) && st.steps.length) {
+          if (s !== "done" && Array.isArray(st.steps) && st.steps.length) {
             for (const sp of st.steps) {
               const mark = sp.status === "done" ? "x" : (sp.status === "active" ? ">" : " ");
               lines.push(`  - [${mark}] ${sp.text}${sp.note ? "（" + sp.note + "）" : ""}`);
@@ -3882,6 +4231,12 @@
           }
         }
       } else {
+        const overviewLine = stages.map(st => {
+          const s = st.status || "todo";
+          const sym = s === "done" ? "✓" : (s === "active" ? "●" : "○");
+          return `${sym} ${st.title}`;
+        }).join(" → ");
+        lines.push(`- 全览：${overviewLine}`);
         const activeStage = stages.find(st => st.status === "active");
         if (activeStage && Array.isArray(activeStage.steps) && activeStage.steps.length) {
           for (const sp of activeStage.steps) {
@@ -3891,31 +4246,35 @@
       }
     }
 
-    // Live remote running GPUs, active failures, and offline notices (only if project has bound servers)
+    // Live remote running GPUs, active failures, and pending runs (only if project has bound servers)
     if (hasServers) {
-      const allSrvCfgs = (state.local && state.local.servers) || [];
       const sig = getProjectSignals(pid);
       const remoteLines = [];
       for (const sid of boundSrvIds) {
         const srvCfg = allSrvCfgs.find(s => s.id === sid) || { id: sid, name: sid };
         const sname = srvCfg.name || sid;
         const live = (state.remote && state.remote.servers && state.remote.servers[sid]) || null;
-        if (!live) continue;
-        if (live.online === false) {
-          remoteLines.push(`- [未连接] ${sname}${live.cached && live.fetched_at ? "（上次同步 " + fmtSyncStamp(live.fetched_at) + "）" : ""}`);
-          continue;
-        }
+        if (!live || live.online === false) continue;
         for (const g of (live.gpus || [])) {
           const st = normGpuState(g.state);
-          if ((st === "mine" || st === "err") && g.project_id === pid) {
+          if ((st === "mine" || st === "err") && g.project_id === pid && g.tracked !== false) {
             const exp = g.exp_label || g.owner_label || "运行中";
-            const meta = [
-              `显存 ${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G`,
-              `利用率 ${g.util_pct}%`,
-              formatDurationDHM(g.owner_elapsed) ? `已跑 ${formatDurationDHM(g.owner_elapsed)}` : "",
-              g.tmux_session ? `tmux: ${g.tmux_session}` : "",
-            ].filter(Boolean).join("，");
-            remoteLines.push(`- [${st === "err" ? "异常" : "运行中"}] ${sname} GPU ${g.index}：${exp}（${meta}）${g.command ? " ｜ $ " + g.command : ""}`);
+            const durTxt = formatDurationDHM(g.owner_elapsed);
+            if (isDeep) {
+              const meta = [
+                `显存 ${Number(g.mem_used_gb).toFixed(1)}/${Math.round(g.mem_total_gb)}G`,
+                `利用率 ${g.util_pct}%`,
+                durTxt ? `已跑 ${durTxt}` : "",
+                g.tmux_session ? `tmux: ${g.tmux_session}` : "",
+              ].filter(Boolean).join("，");
+              remoteLines.push(`- [${st === "err" ? "异常" : "运行中"}] ${sname} GPU ${g.index}：${exp}（${meta}）${g.command ? " ｜ $ " + g.command : ""}`);
+            } else {
+              const meta = [
+                durTxt ? `已跑 ${durTxt}` : "",
+                g.tmux_session ? `tmux: ${g.tmux_session}` : "",
+              ].filter(Boolean).join("，");
+              remoteLines.push(`- [${st === "err" ? "异常" : "运行中"}] ${sname} GPU ${g.index}：${exp}${meta ? "（" + meta + "）" : ""}`);
+            }
           }
         }
         for (const r of sig.runs.filter(x => x.server === sid && sig.activeFailedIds.has(x.run_id))) {
@@ -3925,46 +4284,46 @@
           remoteLines.push(`- [失败] ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}${fdur ? "（耗时 " + fdur + "）" : ""} — ${reason}${isDeep && r.log_path ? " ｜ 日志：`" + r.log_path + "`" : ""}`);
         }
       }
-      if (remoteLines.length) {
-        lines.push("", "## 当前远端运行与异常", ...remoteLines);
-      }
 
       const unrecRuns = getUnrecordedDoneRuns(pid);
-      if (unrecRuns.length) {
+      if (!isDeep && unrecRuns.length > 0) {
+        remoteLines.push(`- [待入表] 另有 ${unrecRuns.length} 条已完成实验待补录`);
+      }
+      if (remoteLines.length) {
+        lines.push("", "## 当前远端状态", ...remoteLines);
+      }
+
+      if (isDeep && unrecRuns.length > 0) {
         lines.push("", `## 待入表实验（${unrecRuns.length} 条）`);
         for (const r of unrecRuns) {
           const info = getServerSshQuickInfo(r.server);
           const sname = (info && info.name) || r.server || "远端";
           const exp = r.exp_label || r.run_id;
           const udur = formatDurationDHM(r.duration != null ? r.duration : r.duration_sec);
-          if (isDeep) {
-            lines.push(`- ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}（run_id: \`${r.run_id}\`${udur ? "，耗时 " + udur : ""}${r.tmux_session ? "，tmux: " + r.tmux_session : ""}）${r.command ? " ｜ $ " + r.command : ""}${r.log_path ? " ｜ 日志：`" + r.log_path + "`" : ""}`);
-          } else {
-            lines.push(`- ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}（run_id: \`${r.run_id}\`${udur ? "，耗时 " + udur : ""}）`);
-          }
+          lines.push(`- ${sname}${r.gpus ? " GPU " + r.gpus : ""}：${exp}（run_id: \`${r.run_id}\`${udur ? "，耗时 " + udur : ""}${r.tmux_session ? "，tmux: " + r.tmux_session : ""}）${r.command ? " ｜ $ " + r.command : ""}${r.log_path ? " ｜ 日志：`" + r.log_path + "`" : ""}`);
         }
       }
     }
 
-    // Experiment records: compact (pinned 2 + latest 1) vs deep (pinned 5 + latest 5 with params)
-    const rec = pdata.records;
+    // Experiment records: quota-filled (compact = up to 3, deep = up to 10; pinned first)
     if (rec && Array.isArray(rec.rows) && rec.rows.length) {
       const sortedRows = sortRecordsDesc(rec.rows);
+      const totalCap = isDeep ? 10 : 3;
       const pinCap = isDeep ? 5 : 2;
-      const newCap = isDeep ? 5 : 1;
       const pinned = sortedRows.filter(r => r.pinned).slice(0, pinCap);
       const seenIds = new Set(pinned.map(r => r.id));
-      const latest = sortedRows.filter(r => !seenIds.has(r.id)).slice(0, newCap);
+      const latest = sortedRows.filter(r => !seenIds.has(r.id)).slice(0, Math.max(0, totalCap - pinned.length));
       const keyRows = pinned.map(r => ({ kind: "置顶", r })).concat(latest.map(r => ({ kind: "最近", r })));
       if (keyRows.length) {
-        lines.push("", "## 关键实验基线与最近结果");
+        lines.push("", "## 关键与最近实验");
         for (const item of keyRows) {
-          lines.push(`- [${item.kind}] ${formatRecordOneLine(item.r, rec, isDeep)}`);
+          const logSuffix = isDeep && item.r.log_path ? ` ｜ 日志：\`${item.r.log_path}\`` : "";
+          lines.push(`- [${item.kind}] ${formatRecordOneLine(item.r, rec, isDeep)}${logSuffix}`);
         }
       }
     }
 
-    // Open decisions: titles in compact, full context + all options/cost in deep
+    // Open decisions (titles in compact; full context & options in deep)
     const openDecs = (proj.decisions || []).filter(d => d.status !== "resolved");
     if (openDecs.length) {
       lines.push("", "## 未拍板决定");
@@ -3979,14 +4338,34 @@
       }
     }
 
-    // Timeline: compact (pinned 2 + recent 3) vs deep (pinned 5 + recent 10), deduplicated
+    // Deep only: recent substantive resolved decisions (auto-skip bare "已知晓" acks)
+    if (isDeep) {
+      const resolvedDecs = (proj.decisions || [])
+        .filter(d => {
+          if (d.status !== "resolved") return false;
+          const note = String(d.resolution_note || "").trim();
+          return !!String(d.chosen || "").trim() || (!!note && note !== "已知晓");
+        })
+        .sort((a, b) => String(b.resolved_at || "").localeCompare(String(a.resolved_at || "")))
+        .slice(0, 5);
+      if (resolvedDecs.length) {
+        lines.push("", "## 近期已拍板决定");
+        for (const d of resolvedDecs) {
+          const resTxt = String(d.resolution_note || "").trim() || `选方案 ${d.chosen}`;
+          const dt = d.resolved_at ? `（${String(d.resolved_at).slice(5, 10)}）` : "";
+          lines.push(`- ${d.title} → ${resTxt}${dt}`);
+        }
+      }
+    }
+
+    // Timeline: quota-filled (compact = up to 5, deep = up to 15; pinned first)
     const tlAllRev = (pdata.timeline || []).slice().reverse();
     if (tlAllRev.length) {
+      const totalTlCap = isDeep ? 15 : 5;
       const pinTlCap = isDeep ? 5 : 2;
-      const newTlCap = isDeep ? 10 : 3;
       const pinnedTl = tlAllRev.filter(t => !!t.pinned).slice(0, pinTlCap);
       const seenTl = new Set(pinnedTl);
-      const recentTl = tlAllRev.filter(t => !seenTl.has(t)).slice(0, newTlCap);
+      const recentTl = tlAllRev.filter(t => !seenTl.has(t)).slice(0, Math.max(0, totalTlCap - pinnedTl.length));
       const tlOut = pinnedTl.map(t => ({ kind: "突出", t })).concat(recentTl.map(t => ({ kind: "", t })));
       if (tlOut.length) {
         lines.push("", "## 关键与最近进展");
@@ -3997,17 +4376,24 @@
       }
     }
 
-    const firstSrvInfo = hasServers ? getServerSshQuickInfo(boundSrvIds[0]) : null;
-    const rtPath = (firstSrvInfo && firstSrvInfo.remoteBoardDir)
-      ? `${firstSrvInfo.remoteBoardDir.replace(/\/+$/, "")}/run_track.py`
-      : "<远端看板目录>/run_track.py";
-
     lines.push(
       "",
       "## 协作参考",
-      `- 更新看板或查 CLI 说明见 \`${guidePath}\`。`
+      `- 上方为看板当前摘要，如需完整实验记录、日志或代码细节，请直接查看对应仓库或 \`${dataAbsDir}\` 原文件。`,
+      `- 如需更新看板，先看 \`${guidePath}\`。`
     );
     if (hasServers) {
+      const uniqDirs = Array.from(new Set(
+        boundSrvIds
+          .map(sid => {
+            const s = allSrvCfgs.find(x => x.id === sid);
+            return s && s.remote_board_dir ? String(s.remote_board_dir).trim().replace(/\/+$/, "") : "";
+          })
+          .filter(Boolean)
+      ));
+      const rtPath = uniqDirs.length === 1
+        ? `${uniqDirs[0]}/run_track.py`
+        : "<该服务器 remote_board_dir>/run_track.py";
       lines.push(`- 远端跑实验：跑前核对空卡和剩余磁盘，在 \`tmux\` 中用 \`python3 ${rtPath} -p ${pid} --name <短名> -- <命令>\` 启动。`);
     }
     return lines.join("\n");
@@ -4104,8 +4490,8 @@
         <div class="tb-actions">
           ${syncSpan}
           ${searchBtn}
-          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="compact" title="复制精简交接上下文（日常续聊：阶段全览 + 置顶2/新1实验 + 图钉2/近3进展）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制精简</span></button>
-          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="deep" title="复制详细交接上下文（跨天/换模型接手：全阶段 + 决定选项 + 置顶5/新5实验含参数 + 图钉5/近10进展）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制详细</span></button>
+          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="compact" title="复制精简上下文（日常续聊：阶段全览 + 实时资源 + 保底 3 实验 + 5 进展）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制精简</span></button>
+          <button class="btn" data-copy-context="${esc(state.route)}" data-ctx-mode="deep" title="复制详细上下文（跨天/换模型：完整路线 + 含参数 10 实验 + 15 进展 + 已拍板决定）"><span class="btn-ico">${UI_ICONS.copy}</span><span>复制详细</span></button>
           ${refreshBtn}
         </div>
       </header>
@@ -4144,6 +4530,9 @@
       ${renderDiffModal()}
       ${renderSearchModal()}
       ${renderRenameModal()}
+      ${renderOnboardModal()}
+      ${renderProjSrvModal()}
+      ${renderServerModal()}
     `;
 
     const newScroll = document.querySelector(".content-scroll");
@@ -4172,6 +4561,11 @@
     if (state.renameModal) {
       const el = document.getElementById("rename-input");
       if (el) { el.focus(); el.select(); }
+    }
+    if (state.srvModal && !state.srvModal._focused) {
+      state.srvModal._focused = true;
+      const el = document.getElementById("srv-in-name");
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     }
     if (state.diskEditServerId) {
       const el = document.querySelector(`[data-disk-edit-input="${CSS.escape(state.diskEditServerId)}"]`);
@@ -4284,7 +4678,149 @@
     }
 
     if (t.closest("[data-copy-onboard]")) {
-      await copyText(buildOnboardPrompt(), "已复制「接入新项目 / 新服务器」引导词");
+      state.onboardModal = { selectedIds: [] };
+      render();
+      return;
+    }
+    const openSrvBtn = t.closest("[data-open-srv-modal]");
+    if (openSrvBtn) {
+      e.stopPropagation();
+      openServerModal(openSrvBtn.getAttribute("data-open-srv-modal"), null);
+      return;
+    }
+    const openSrvFrom = t.closest("[data-open-srv-from]");
+    if (openSrvFrom) {
+      const fromType = openSrvFrom.getAttribute("data-open-srv-from");
+      const fromPid = openSrvFrom.getAttribute("data-pid") || "";
+      openServerModal("new", fromType === "projSrv" ? { type: "projSrv", pid: fromPid } : { type: "onboard" });
+      return;
+    }
+    if ((t.closest("[data-close-srv-modal]") && !t.closest("[data-stop-prop]")) || t.closest(".modal [data-close-srv-modal]")) {
+      state.srvModal = null; render(); return;
+    }
+    const srvAuthBtn = t.closest("[data-srv-auth]");
+    if (srvAuthBtn && state.srvModal) {
+      state.srvModal.auth = srvAuthBtn.getAttribute("data-srv-auth");
+      render(); return;
+    }
+    if (t.closest("[data-srv-toggle-pwd]") && state.srvModal) {
+      state.srvModal.showPwd = !state.srvModal.showPwd;
+      render(); return;
+    }
+    if (t.closest("[data-srv-delete-btn]") && state.srvModal && state.srvModal.origId) {
+      if (!state.srvModal.confirmDelete) {
+        state.srvModal.confirmDelete = true;
+        render(); return;
+      }
+      const delId = state.srvModal.origId;
+      state.srvModal.saving = true;
+      render();
+      try {
+        const res = await fetch("/api/servers/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ server_id: delId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (state.srvModal) { state.srvModal.saving = false; state.srvModal.confirmDelete = false; render(); }
+          toast(data.error || "删除失败");
+          return;
+        }
+        if (state.local) {
+          if (Array.isArray(data.servers)) state.local.servers = data.servers;
+          if (Array.isArray(data.projects)) state.local.projects = data.projects;
+        }
+        if (state.remote && state.remote.servers) delete state.remote.servers[delId];
+        if (state.onboardModal) {
+          state.onboardModal.selectedIds = (state.onboardModal.selectedIds || []).filter(x => x !== delId);
+        }
+        if (state.projSrvModal) {
+          state.projSrvModal.selectedIds = (state.projSrvModal.selectedIds || []).filter(x => x !== delId);
+        }
+        state.srvModal = null;
+        state.localEtag = null;
+        render();
+        toast("已删除服务器并同步清理项目关联");
+      } catch (_) {
+        if (state.srvModal) { state.srvModal.saving = false; render(); }
+        toast("网络异常，删除失败");
+      }
+      return;
+    }
+    const onboardToggle = t.closest("[data-onboard-srv-toggle]");
+    if (onboardToggle && state.onboardModal) {
+      const sid = onboardToggle.getAttribute("data-onboard-srv-toggle");
+      const cur = (state.onboardModal.selectedIds || []).slice();
+      const idx = cur.indexOf(sid);
+      if (idx >= 0) cur.splice(idx, 1);
+      else cur.push(sid);
+      state.onboardModal.selectedIds = cur;
+      render(); return;
+    }
+    if ((t.closest("[data-close-onboard]") && !t.closest("[data-stop-prop]")) || t.closest(".modal [data-close-onboard]")) {
+      state.onboardModal = null; render(); return;
+    }
+    if (t.closest("[data-confirm-onboard-copy]") && state.onboardModal) {
+      const selIds = (state.onboardModal.selectedIds || []).slice();
+      const txt = buildOnboardPrompt(selIds);
+      state.onboardModal = null;
+      render();
+      await copyText(txt, selIds.length > 0 ? `已复制接入指令（含 ${selIds.length} 台服务器 SSH）` : "已复制新项目接入指令");
+      return;
+    }
+    const openProjSrvsBtn = t.closest("[data-open-proj-srvs]");
+    if (openProjSrvsBtn) {
+      const pid = openProjSrvsBtn.getAttribute("data-open-proj-srvs");
+      const pCfg = ((state.local && state.local.projects) || []).find(p => p.id === pid);
+      const cur = (pCfg && Array.isArray(pCfg.servers)) ? pCfg.servers.slice() : [];
+      state.projSrvModal = { pid, selectedIds: cur, saving: false };
+      render(); return;
+    }
+    const projSrvToggle = t.closest("[data-projsrv-toggle]");
+    if (projSrvToggle && state.projSrvModal) {
+      const sid = projSrvToggle.getAttribute("data-projsrv-toggle");
+      const cur = (state.projSrvModal.selectedIds || []).slice();
+      const idx = cur.indexOf(sid);
+      if (idx >= 0) cur.splice(idx, 1);
+      else cur.push(sid);
+      state.projSrvModal.selectedIds = cur;
+      render(); return;
+    }
+    if ((t.closest("[data-close-proj-srvs]") && !t.closest("[data-stop-prop]")) || t.closest(".modal [data-close-proj-srvs]")) {
+      state.projSrvModal = null; render(); return;
+    }
+    if (t.closest("[data-save-proj-srvs]") && state.projSrvModal) {
+      const pm = state.projSrvModal;
+      const prevCfg = ((state.local && state.local.projects) || []).find(p => p.id === pm.pid);
+      const prevSet = new Set((prevCfg && prevCfg.servers) || []);
+      const added = (pm.selectedIds || []).filter(sid => !prevSet.has(sid));
+      pm.saving = true;
+      render();
+      try {
+        const res = await fetch("/api/projects/servers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_id: pm.pid, servers: pm.selectedIds || [] }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (state.projSrvModal) { state.projSrvModal.saving = false; render(); }
+          toast(data.error || "保存失败");
+          return;
+        }
+        if (state.local && Array.isArray(data.projects)) state.local.projects = data.projects;
+        state.projSrvModal = null;
+        state.localEtag = null;
+        render();
+        toast(`已同步关联服务器 (${(data.servers || []).length} 台)`);
+        if (added.length > 0) {
+          await fetchRemote(true);
+        }
+      } catch (_) {
+        if (state.projSrvModal) { state.projSrvModal.saving = false; render(); }
+        toast("网络异常，保存失败");
+      }
       return;
     }
     const copyCtxBtn = t.closest("[data-copy-context]");
@@ -5172,6 +5708,12 @@
     if (t.hasAttribute("data-disk-edit-input")) { state.diskEditValue = t.value; return; }
     if (t.hasAttribute("data-rec-tag-in") && state.recTagEdit) { state.recTagEdit.text = t.value; return; }
     if (t.hasAttribute("data-rec-note-in") && state.recNoteEdit) { state.recNoteEdit.text = t.value; return; }
+    if (t.hasAttribute("data-srv-field") && state.srvModal) {
+      const fld = t.getAttribute("data-srv-field");
+      state.srvModal[fld] = t.value;
+      state.srvModal.confirmDelete = false;
+      return;
+    }
     if (t.hasAttribute("data-dec-note")) {
       const k = t.getAttribute("data-dec-note");
       state.decNotes[k] = t.value;
@@ -5304,6 +5846,56 @@
       if (ok) toast(cleanTxt ? "已更新标签" : "已清空标签");
       return;
     }
+    if (e.target.id === "srv-modal-form" && state.srvModal) {
+      e.preventDefault();
+      const m = state.srvModal;
+      if (m.saving) return;
+      m.saving = true;
+      render();
+      try {
+        const res = await fetch("/api/servers/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orig_id: m.origId,
+            name: m.name,
+            host: m.host,
+            port: m.port,
+            user: m.user,
+            auth: m.auth,
+            key_path: m.key_path,
+            password: m.password,
+            disks: m.disks,
+            remote_board_dir: m.remote_board_dir,
+            proxy_jump: m.proxy_jump,
+            ssh_host: m.ssh_host,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (state.srvModal) { state.srvModal.saving = false; render(); }
+          toast(data.error || "保存失败");
+          return;
+        }
+        const savedSid = data.server_id;
+        const ret = m.returnTo;
+        if (state.local && Array.isArray(data.servers)) state.local.servers = data.servers;
+        state.srvModal = null;
+        state.localEtag = null;
+        if (ret && ret.type === "onboard" && state.onboardModal) {
+          if (!state.onboardModal.selectedIds.includes(savedSid)) state.onboardModal.selectedIds.push(savedSid);
+        } else if (ret && ret.type === "projSrv" && state.projSrvModal) {
+          if (!state.projSrvModal.selectedIds.includes(savedSid)) state.projSrvModal.selectedIds.push(savedSid);
+        }
+        render();
+        toast(data.created ? `已添加服务器 ${m.name}，正在尝试连接…` : `已更新服务器 ${m.name}，正在尝试连接…`);
+        await retrySingleServer(savedSid, { customToast: `${m.name} 已保存并连接` });
+      } catch (_) {
+        if (state.srvModal) { state.srvModal.saving = false; render(); }
+        toast("网络异常，保存失败");
+      }
+      return;
+    }
     if (e.target.id === "rename-form" && state.renameModal) {
       e.preventDefault();
       const inp = document.getElementById("rename-input");
@@ -5320,6 +5912,9 @@
   // Keyboard interactions (Esc closes overlays; Enter saves inline edit)
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (state.srvModal) { state.srvModal = null; render(); return; }
+      if (state.onboardModal) { state.onboardModal = null; render(); return; }
+      if (state.projSrvModal) { state.projSrvModal = null; render(); return; }
       if (state.searchModal) { state.searchModal = null; render(); return; }
       if (state.renameModal) { state.renameModal = null; render(); return; }
       if (state.diffModal) { state.diffModal = null; render(); return; }

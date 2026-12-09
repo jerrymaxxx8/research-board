@@ -38,6 +38,20 @@ class RemoteProbeManager:
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in server_id)
         return os.path.join(self.cache_dir, "remote_{}.json".format(safe))
 
+    def evict_server_cache(self, server_id: str, remove_disk: bool = False) -> None:
+        """Clear in-memory probe cache/cooldown (and optional disk snapshot) for a server."""
+        with self._lock:
+            self._mem_cache.pop(server_id, None)
+            self._last_probe_ts.pop(server_id, None)
+            self._last_flush_sig.pop(server_id, None)
+        if remove_disk:
+            path = self._cache_path(server_id)
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
     def _load_disk_cache(self, server_id: str) -> Optional[Dict[str, Any]]:
         path = self._cache_path(server_id)
         if not os.path.isfile(path):
@@ -286,10 +300,14 @@ class RemoteProbeManager:
             [
                 'echo "===RB_WHO==="',
                 "whoami 2>/dev/null || true",
+                'echo "===RB_HOME==="',
+                'printf "%s\\n" "$HOME"',
                 'echo "===RB_GPU==="',
                 "nvidia-smi --query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits 2>/dev/null || true",
                 'echo "===RB_APPS==="',
                 "nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null || true",
+                'echo "===RB_CWD==="',
+                'for _p in $(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits 2>/dev/null | sort -u); do [ -n "$_p" ] && _c=$(readlink -f "/proc/$_p/cwd" 2>/dev/null || readlink "/proc/$_p/cwd" 2>/dev/null || true) && [ -n "$_c" ] && printf "%s|%s\\n" "$_p" "$_c"; done',
                 'echo "===RB_PS==="',
                 "ps -eo pid=,ppid=,user=,etimes=,args= 2>/dev/null || true",
                 'echo "===RB_DISK==="',
@@ -335,15 +353,62 @@ class RemoteProbeManager:
                 short_err = "目标主机拒绝 SSH 连接（请检查端口或服务状态）"
             return self._build_offline_result(sid, name, short_err)
 
-        return self._parse_compound_output(server, proc.stdout)
+        return self._parse_compound_output(server, proc.stdout, projects)
+
+    @staticmethod
+    def _build_repo_rules(
+        projects: List[Dict[str, Any]], remote_home: str
+    ) -> List[tuple]:
+        """Build longest-first list of (project_id, normalized_abs_dir) for Scheme B matching."""
+        home_clean = remote_home.rstrip("/") if remote_home else ""
+        rules: List[tuple] = []
+        for proj in projects or []:
+            pid = str(proj.get("id") or "").strip()
+            if not pid:
+                continue
+            for raw in proj.get("remote_repos") or []:
+                p = str(raw or "").strip()
+                if not p:
+                    continue
+                if p.startswith("~/") and home_clean:
+                    p = home_clean + p[1:]
+                elif p == "~" and home_clean:
+                    p = home_clean
+                p = p.rstrip("/")
+                # Ignore overly broad paths like '/' or bare $HOME so shared accounts never misclassify
+                if not p or p == "/" or (home_clean and p == home_clean):
+                    continue
+                rules.append((pid, p))
+        rules.sort(key=lambda x: len(x[1]), reverse=True)
+        return rules
+
+    @staticmethod
+    def _match_project_by_repo(
+        cwd: str, full_args: str, repo_rules: List[tuple]
+    ) -> Optional[str]:
+        if not repo_rules:
+            return None
+        cwd_clean = cwd.rstrip("/") if cwd else ""
+        for pid, rpath in repo_rules:
+            if cwd_clean and (cwd_clean == rpath or cwd_clean.startswith(rpath + "/")):
+                return pid
+        if full_args:
+            for pid, rpath in repo_rules:
+                if (rpath + "/") in full_args:
+                    return pid
+                if re.search(r"(?:^|[\s=\"'])" + re.escape(rpath) + r"(?:$|[\s/\"'])", full_args):
+                    return pid
+        return None
 
     def _parse_compound_output(
-        self, server: Dict[str, Any], raw: str
+        self, server: Dict[str, Any], raw: str, projects: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
         sections: Dict[str, List[str]] = {
             "WHO": [],
+            "HOME": [],
             "GPU": [],
             "APPS": [],
+            "CWD": [],
             "PS": [],
             "DISK": [],
             "TMUX": [],
@@ -360,6 +425,18 @@ class RemoteProbeManager:
                 sections[current].append(line)
 
         remote_user = (sections["WHO"][0].strip() if sections["WHO"] else "") or ""
+        remote_home = (sections["HOME"][0].strip() if sections["HOME"] else "") or ""
+        repo_rules = self._build_repo_rules(projects or [], remote_home)
+
+        cwd_map: Dict[int, str] = {}
+        for line in sections["CWD"]:
+            if "|" not in line:
+                continue
+            p_raw, c_raw = line.split("|", 1)
+            p_raw = p_raw.strip()
+            c_raw = c_raw.strip()
+            if p_raw.isdigit() and c_raw:
+                cwd_map[int(p_raw)] = c_raw
 
         # Parse ps table: pid -> {ppid, user, elapsed_sec, args}
         ps_map: Dict[int, Dict[str, Any]] = {}
@@ -542,29 +619,40 @@ class RemoteProbeManager:
             if not matched_run and remote_user and puser == remote_user:
                 matched_run = active_gpu_to_run.get(gobj["index"])
             matched_proj = matched_run.get("project_id") if matched_run else None
-            is_mine = bool(matched_run) or (bool(remote_user) and puser == remote_user)
+            tracked = bool(matched_run)
+            pid_cwd = cwd_map.get(pid, "")
+            if not tracked:
+                repo_proj = self._match_project_by_repo(pid_cwd, full_args, repo_rules)
+                if repo_proj:
+                    matched_proj = repo_proj
+            is_mine = tracked or bool(matched_proj)
 
             gobj["processes"].append(
                 {
                     "pid": pid,
                     "user": puser,
                     "cmd": short_cmd,
+                    "cwd": pid_cwd,
                     "elapsed": elapsed,
                     "mem_gb": mem_gb,
                     "is_mine": is_mine,
+                    "tracked": tracked,
                     "project_id": matched_proj,
                 }
             )
             if is_mine:
+                prev_tracked = bool(gobj.get("tracked"))
                 gobj["state"] = "mine"
-                gobj["project_id"] = matched_proj or gobj.get("project_id")
-                gobj["run_id"] = (matched_run.get("run_id") if matched_run else None) or gobj.get("run_id")
-                gobj["exp_label"] = (matched_run.get("exp_label") if matched_run else "") or short_cmd
-                gobj["owner_label"] = gobj["exp_label"]
-                gobj["owner_elapsed"] = elapsed
-                gobj["pid"] = pid if pid > 0 else gobj.get("pid")
-                gobj["command"] = (matched_run.get("command") if matched_run else "") or full_args[:120]
-                gobj["tmux_session"] = (matched_run.get("tmux_session") if matched_run else "") or ""
+                if tracked or not prev_tracked:
+                    gobj["tracked"] = tracked
+                    gobj["project_id"] = matched_proj or gobj.get("project_id")
+                    gobj["run_id"] = (matched_run.get("run_id") if matched_run else None) or gobj.get("run_id")
+                    gobj["exp_label"] = (matched_run.get("exp_label") if matched_run else "") or short_cmd
+                    gobj["owner_label"] = gobj["exp_label"]
+                    gobj["owner_elapsed"] = elapsed
+                    gobj["pid"] = pid if pid > 0 else gobj.get("pid")
+                    gobj["command"] = (matched_run.get("command") if matched_run else "") or full_args[:120]
+                    gobj["tmux_session"] = (matched_run.get("tmux_session") if matched_run else "") or ""
             elif gobj["state"] not in ("mine", "err"):
                 gobj["state"] = "others"
                 if not gobj["owner_label"]:

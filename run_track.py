@@ -7,7 +7,7 @@ Usage on server (recommended alias: rt='python3 <dir>/run_track.py'):
     rt -p cs336-r1 --name fsdp2_sft -- bash run_s1.sh
 
 Deploy to a remote server from Mac:
-    python3 run_track.py --deploy-server <server_id>
+    python3 run_track.py --deploy-server <server_id> [--remote-dir <remote_board_dir>]
     python3 run_track.py --deploy <ssh_host> <remote_board_dir>
 """
 from __future__ import annotations
@@ -239,7 +239,33 @@ def _deploy_to_server(ssh_host: str, remote_dir: str) -> int:
     return _run_deploy(ssh_cmd, scp_cmd, target, rdir)
 
 
-def _deploy_by_server_id(server_id: str) -> int:
+def _sync_remote_board_dir(cfg_path: str, server_id: str, rdir: str) -> bool:
+    """Atomically sync remote_board_dir back to local config/servers.json under .servers.lock."""
+    lock_path = os.path.join(os.path.dirname(cfg_path), ".servers.lock")
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lfh:
+        fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+            srv = next(
+                (s for s in doc.get("servers", []) if isinstance(s, dict) and s.get("id") == server_id),
+                None,
+            )
+            if not srv or srv.get("remote_board_dir") == rdir:
+                return False
+            srv["remote_board_dir"] = rdir
+            tmp = "{}.tmp.{}".format(cfg_path, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as out:
+                json.dump(doc, out, ensure_ascii=False, indent=2)
+                out.write("\n")
+            os.replace(tmp, cfg_path)
+            return True
+        finally:
+            fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
+
+
+def _deploy_by_server_id(server_id: str, remote_dir: Optional[str] = None) -> int:
     base = os.path.dirname(os.path.abspath(__file__))
     cfg_path = os.path.join(base, "config", "servers.json")
     if not os.path.isfile(cfg_path):
@@ -255,11 +281,14 @@ def _deploy_by_server_id(server_id: str) -> int:
         print("ERROR: server '{}' still has mock=true; switch to real server config first".format(server_id), file=sys.stderr)
         return 1
     try:
-        ssh_cmd, scp_cmd, target, rdir = _build_deploy_cmds(srv)
+        ssh_cmd, scp_cmd, target, rdir = _build_deploy_cmds(srv, remote_dir=remote_dir)
     except ValueError as exc:
         print("ERROR: {}".format(exc), file=sys.stderr)
         return 1
-    return _run_deploy(ssh_cmd, scp_cmd, target, rdir)
+    rc = _run_deploy(ssh_cmd, scp_cmd, target, rdir)
+    if rc == 0 and _sync_remote_board_dir(cfg_path, server_id, rdir):
+        print("OK synced remote_board_dir='{}' -> config/servers.json ({})".format(rdir, server_id))
+    return rc
 
 
 def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
@@ -275,6 +304,7 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
         "dry_run": False,
         "deploy": None,
         "deploy_server": None,
+        "remote_dir": None,
     }
     i = 0
     n = len(argv)
@@ -287,7 +317,12 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
             sys.exit(0)
         if tok == "--deploy-server" and i + 1 < n:
             opts["deploy_server"] = argv[i + 1]
-            return opts, []
+            i += 2
+            continue
+        if tok == "--remote-dir" and i + 1 < n:
+            opts["remote_dir"] = argv[i + 1]
+            i += 2
+            continue
         if tok == "--deploy" and i + 2 < n:
             opts["deploy"] = (argv[i + 1], argv[i + 2])
             return opts, []
@@ -332,7 +367,7 @@ def main() -> int:
     opts, cmd = _parse_leading_args(sys.argv[1:])
 
     if opts["deploy_server"]:
-        return _deploy_by_server_id(opts["deploy_server"])
+        return _deploy_by_server_id(opts["deploy_server"], remote_dir=opts["remote_dir"])
 
     if opts["deploy"]:
         host, rdir = opts["deploy"]

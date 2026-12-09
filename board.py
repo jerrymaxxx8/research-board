@@ -276,12 +276,68 @@ def cmd_stage(args: argparse.Namespace) -> None:
     print("OK stage updated: {} ({})".format(args.project, pdoc["updated_at"]))
 
 
+def _next_decision_id(pdir: str, existing_decisions: List[Dict[str, Any]]) -> str:
+    """Generate the next unused d<N> ID across both active decisions and archive/decisions*.jsonl."""
+    max_num = 0
+    seen_ids = set()
+    for d in existing_decisions:
+        if not isinstance(d, dict):
+            continue
+        did = str(d.get("id") or "").strip()
+        if did:
+            seen_ids.add(did)
+            m = re.match(r"^d(\d+)$", did)
+            if m:
+                max_num = max(max_num, int(m.group(1)))
+    arch_dir = os.path.join(pdir, "archive")
+    if os.path.isdir(arch_dir):
+        for fname in os.listdir(arch_dir):
+            if not (fname.startswith("decisions") and fname.endswith(".jsonl")):
+                continue
+            fpath = os.path.join(arch_dir, fname)
+            try:
+                with open(fpath, "r", encoding="utf-8") as fh:
+                    for line in fh:
+                        if not line.strip():
+                            continue
+                        try:
+                            obj = json.loads(line)
+                        except Exception:
+                            continue
+                        did = str((obj or {}).get("id") or "").strip()
+                        if did:
+                            seen_ids.add(did)
+                            m = re.match(r"^d(\d+)$", did)
+                            if m:
+                                max_num = max(max_num, int(m.group(1)))
+            except OSError:
+                pass
+    cand_num = max_num + 1
+    while "d{}".format(cand_num) in seen_ids:
+        cand_num += 1
+    return "d{}".format(cand_num)
+
+
+def _sync_stage_from_roadmap(pdoc: Dict[str, Any]) -> None:
+    """Keep project.json 'stage' synced with the current active roadmap stage title."""
+    stages = pdoc.get("roadmap")
+    if not isinstance(stages, list) or not stages:
+        return
+    active = next((s for s in stages if isinstance(s, dict) and s.get("status") == "active" and str(s.get("title") or "").strip()), None)
+    if active:
+        pdoc["stage"] = str(active["title"]).strip()
+    elif all(isinstance(s, dict) and s.get("status") == "done" for s in stages):
+        last_title = str(stages[-1].get("title") or "").strip()
+        if last_title:
+            pdoc["stage"] = last_title
+
+
 def cmd_decision_add(args: argparse.Namespace) -> None:
     pdir = _resolve_project_dir(args.project)
     item = _parse_json_arg(args.json, args.file)
     if not isinstance(item, dict):
         raise SystemExit("ERROR: decision payload must be a JSON object")
-    for req in ("id", "title", "options"):
+    for req in ("title", "options"):
         if not item.get(req):
             raise SystemExit("ERROR: decision missing required field '{}'".format(req))
     item.setdefault("urgency", "normal")
@@ -293,6 +349,10 @@ def cmd_decision_add(args: argparse.Namespace) -> None:
     with _project_lock(pdir):
         pdoc = _load_json(ppath, {})
         decisions = pdoc.setdefault("decisions", [])
+        if not str(item.get("id") or "").strip():
+            item["id"] = _next_decision_id(pdir, decisions)
+        else:
+            item["id"] = str(item["id"]).strip()
         replaced = False
         for i, existing in enumerate(decisions):
             if existing.get("id") == item["id"]:
@@ -370,6 +430,7 @@ def cmd_roadmap_set(args: argparse.Namespace) -> None:
     with _project_lock(pdir):
         pdoc = _load_json(ppath, {})
         pdoc["roadmap"] = cleaned
+        _sync_stage_from_roadmap(pdoc)
         _touch_project(pdoc)
         _atomic_write_json(ppath, pdoc)
     print("OK roadmap replaced: {} stage(s) ({})".format(len(cleaned), pdoc["updated_at"]))
@@ -395,6 +456,7 @@ def cmd_roadmap_step(args: argparse.Namespace) -> None:
             st["status"] = args.status
             if args.note is not None:
                 st["note"] = args.note
+        _sync_stage_from_roadmap(pdoc)
         _touch_project(pdoc)
         _atomic_write_json(ppath, pdoc)
     print("OK roadmap updated: stage={} step={}".format(args.stage_index, args.step_index))
