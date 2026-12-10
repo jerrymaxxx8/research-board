@@ -5,4 +5,7 @@ __pycache__/
 *.tmp
 *.tmp.*
 *.lock
+config/servers.json
+config/projects.json
 config/.servers.secrets.json
+data/

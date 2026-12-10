@@ -104,7 +104,7 @@
   }
   .icon-btn:hover { background: var(--panel-2); color: var(--ink); }
 
-  .sb-nav-home { padding: 10px 10px 6px; }
+  .sb-nav-home { padding: 10px 10px 6px; display: flex; flex-direction: column; gap: 3px; }
   .sb-item {
     position: relative; display: flex; align-items: center; gap: 8px;
     width: 100%; padding: 7px 10px; border-radius: 7px;
@@ -250,15 +250,6 @@
   .box-meta { font-size: 12px; font-weight: 400; color: var(--ink-3); }
   .box-body { padding: 12px 16px; }
 
-  /* Global Home: 2 columns, 3 independent boxed panels (right server panel ~46%) */
-  .home-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(380px, 1fr);
-    gap: 16px; align-items: start;
-  }
-  .home-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  @media (max-width: 1080px) { .home-grid { grid-template-columns: 1fr; } }
-
   /* Box 1: Focus projects */
   .focus-row {
     display: flex; align-items: center; gap: 10px;
@@ -279,7 +270,6 @@
   }
   .pill.green { background: var(--green-bg); border-color: var(--green-bd); color: var(--green); }
   .pill.red { background: var(--red-bg); border-color: var(--red-bd); color: var(--red); }
-  .pill.yellow { background: var(--yellow-bg); border-color: var(--yellow-bd); color: var(--yellow); }
   .pill.blue { background: var(--blue-bg); border-color: var(--blue-bd); color: var(--blue-soft); }
   .pill.purple { background: var(--purple-bg); border-color: var(--purple-bd); color: var(--purple-soft); }
   .pill.orange { background: var(--orange-bg); border-color: var(--orange-bd); color: var(--orange); }
@@ -406,8 +396,8 @@
   /* Box 3: Multi-server panel */
   .srv-card { padding: 10px 14px; border-bottom: 1px solid var(--border-soft); }
   .srv-card:last-child { border-bottom: none; }
-  .srv-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; line-height: 1.3; }
-  .srv-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .srv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; line-height: 1.3; }
+  .srv-title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; flex: 1; }
   .conn-badge {
     display: inline-flex; align-items: center; gap: 4px;
     padding: 1px 6px; border-radius: 99px; font-size: 10.5px; font-weight: 500;
@@ -456,8 +446,8 @@
   .srv-btn:disabled { opacity: 0.28; cursor: default; }
 
   .srv-disk {
-    margin-top: 3px; font-size: 11.5px; line-height: 1.3; color: var(--ink-3);
-    display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+    font-size: 11.5px; line-height: 1.3; color: var(--ink-3);
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px;
   }
   .disk-danger { color: var(--red); font-weight: 600; }
   .disk-unknown { color: var(--ink-3); }
@@ -483,7 +473,8 @@
   .srv-disk-act.save:hover:not(:disabled) { background: rgba(52, 211, 153, 0.22); }
   .srv-disk-act:disabled { opacity: 0.45; cursor: default; }
 
-  .gpu-list { margin-top: 7px; display: flex; flex-direction: column; gap: 4px; }
+  .gpu-list { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 7px; }
+  @media (max-width: 900px) { .gpu-list { grid-template-columns: 1fr; } }
   .gpu-card {
     padding: 5px 9px; border-radius: 6px; line-height: 1.3;
     background: rgba(255, 255, 255, 0.03);
@@ -607,7 +598,7 @@
   }
   .pgpu-row:last-child { border-bottom: none; }
   .pgpu-row.mine-self { border-left-color: var(--green); background: rgba(52, 211, 153, 0.035); }
-  .pgpu-row.err, .pgpu-row.has-err { border-left-color: var(--red); background: rgba(248, 113, 113, 0.075); }
+  .pgpu-row.has-err { border-left-color: var(--red); background: rgba(248, 113, 113, 0.075); }
   .pgpu-list.unrec { border-color: rgba(96, 165, 250, 0.32); background: rgba(96, 165, 250, 0.03); }
   .pgpu-row.unrec-done { border-left-color: var(--blue); background: rgba(96, 165, 250, 0.06); }
   .pgpu-row.unrec-done .pgpu-id { color: var(--blue-soft); }
@@ -646,7 +637,6 @@
   .pgpu-util { font-family: var(--mono); color: var(--ink-2); min-width: 34px; text-align: right; white-space: nowrap; flex-shrink: 0; }
   .pgpu-who { flex: 1; min-width: 56px; display: flex; align-items: center; gap: 6px; overflow: hidden; }
   .pgpu-who-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pgpu-who-txt.clickable { cursor: pointer; text-decoration: underline; text-decoration-color: rgba(52, 211, 153, 0.45); }
   .pgpu-right { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
   @media (max-width: 1240px) {
     .pgpu-top { gap: 7px; }
@@ -890,7 +880,7 @@
     max-height: 320px; overflow: auto; color: var(--ink-2);
     white-space: pre-wrap; word-break: break-word;
   }
-  .log-err { color: var(--red-soft); background: rgba(248, 113, 113, 0.10); display: block; padding: 0 4px; border-radius: 3px; }
+  .log-err { color: var(--red-soft); background: rgba(248, 113, 113, 0.10); padding: 0 4px; border-radius: 3px; }
 
   /* Modal (Diff & Rename) */
   .modal-backdrop {
@@ -1044,7 +1034,7 @@
     localEtag: null,
     remote: { servers: {}, queried_at: "" },
     todos: [],
-    route: "home", // "home" | project_id
+    route: "home", // "home" | "servers" | project_id
     tab: "overview", // "overview" | "records" | "timeline"
     sidebarCollapsed: !!lsGet(LS.sidebarCollapsed, false),
     archivedOpen: false,
@@ -1144,7 +1134,7 @@
   function isUserEditingInput() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable)) return true;
-    if (state.todoEditingId || state.diskEditServerId || state.recTagEdit || state.recNoteEdit || state.renameModal || state.searchModal || state.srvModal || state.onboardModal || state.projSrvModal) return true;
+    if (state.todoEditingId || state.diskEditServerId || state.recTagEdit || state.recNoteEdit || state.drawer || state.diffModal || state.renameModal || state.searchModal || state.srvModal || state.onboardModal || state.projSrvModal) return true;
     return false;
   }
 
@@ -1214,34 +1204,53 @@
     state.localEtag = res.headers.get("ETag");
     state.local = await res.json();
     state.todos = Array.isArray(state.local.todos) ? state.local.todos : [];
+    state.archivedTimeline = {};
+    state.archivedDecisions = {};
     return true;
   }
 
+  const SS_REMOTE_SNAP = "rb_v2_remote_snap";
+  function saveRemoteSnap(serversMap, queriedAt) {
+    try {
+      sessionStorage.setItem(SS_REMOTE_SNAP, JSON.stringify({ servers: serversMap || {}, queried_at: queriedAt || "" }));
+    } catch (_) {}
+  }
+  function loadRemoteSnap() {
+    try {
+      const raw = sessionStorage.getItem(SS_REMOTE_SNAP);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return (obj && obj.servers && typeof obj.servers === "object") ? obj : null;
+    } catch (_) { return null; }
+  }
+
   async function fetchRemote(force) {
-    // Always fetch global server snapshot (probed in parallel + 30s RAM cooldown)
+    // Always fetch global server snapshot (probed in parallel + 30s RAM cooldown when force=0)
     // Deduplicate concurrent calls so rapid focus/clicks never stack SSH connections.
     if (state.remoteLoading) return false;
     state.remoteLoading = true;
-    safeRender(!!force);
+    if (force) safeRender(true);
+    else updateSyncTextInPlace();
     const qs = new URLSearchParams({ scope: "global", force: force ? "1" : "0" });
     try {
       const res = await fetch("/api/remote?" + qs.toString());
       if (!res.ok) return false;
       const data = await res.json();
       const prev = JSON.stringify(state.remote.servers || {});
-      const merged = Object.assign({}, state.remote.servers, data.servers || {});
-      const nextMap = applySimOffline(merged);
+      const fresh = Object.assign({}, data.servers || {});
+      const nextMap = applySimOffline(fresh);
       const changed = JSON.stringify(nextMap) !== prev;
       state.remote.servers = nextMap;
       state.remote.queried_at = data.queried_at || "";
+      saveRemoteSnap(fresh, state.remote.queried_at);
       state.lastRemoteSyncAt = nowHMS();
       state.lastSyncAt = state.lastRemoteSyncAt;
-      state.remoteLoadedOnce = true;
       return changed;
     } catch (_) {
       return false;
     } finally {
       state.remoteLoading = false;
+      state.remoteLoadedOnce = true;
     }
   }
 
@@ -1252,7 +1261,7 @@
       delete state.simOffline[sid];
     }
     state.retryingServers[sid] = true;
-    render();
+    safeRender(true);
     try {
       const qs = new URLSearchParams({ server_id: sid, force: "1" });
       const res = await fetch("/api/remote?" + qs.toString());
@@ -1261,12 +1270,13 @@
         if (data && data.servers && data.servers[sid]) {
           state.remote.servers[sid] = data.servers[sid];
           state.remote.queried_at = data.queried_at || state.remote.queried_at;
+          saveRemoteSnap(state.remote.servers, state.remote.queried_at);
           state.lastRemoteSyncAt = nowHMS();
           state.lastSyncAt = state.lastRemoteSyncAt;
           const srvObj = ((state.local && state.local.servers) || []).find(s => s.id === sid);
           const sname = (srvObj && srvObj.name) || sid;
           if (opts.customToast) {
-            toast(data.servers[sid].online ? opts.customToast : `${sname} 路径已保存（当前未连接）`);
+            toast(data.servers[sid].online ? opts.customToast : (opts.offlineToast || `${sname} 已保存（当前未连接）`));
           } else {
             toast(data.servers[sid].online ? `${sname} 已连接` : `${sname} 仍未连接`);
           }
@@ -1278,7 +1288,7 @@
       toast("刷新请求失败");
     } finally {
       delete state.retryingServers[sid];
-      render();
+      safeRender(false);
     }
   }
 
@@ -1313,7 +1323,13 @@
       state.diskEditServerId = null;
       state.diskEditValue = "";
       state.diskSavingServerId = null;
-      await retrySingleServer(sid, { bypassLoading: true, customToast: "已更新监控路径并刷新" });
+      const srvObj = ((state.local && state.local.servers) || []).find(s => s.id === sid);
+      const sname = (srvObj && srvObj.name) || sid;
+      await retrySingleServer(sid, {
+        bypassLoading: true,
+        customToast: "已更新监控路径并刷新",
+        offlineToast: `${sname} 路径已保存（当前未连接）`,
+      });
     } catch (_) {
       toast("保存路径失败");
     } finally {
@@ -1335,8 +1351,9 @@
     } catch (_) {}
 
     // Stage 2: Remote SSH probe (30s cooldown on auto-focus; 0s on manual refresh)
-    await fetchRemote(!!force);
-    safeRender(!!force);
+    const remoteChanged = await fetchRemote(!!force);
+    if (remoteChanged || force) safeRender(!!force);
+    else updateSyncTextInPlace();
   }
 
   async function persistTodos() {
@@ -1350,6 +1367,8 @@
         const data = await res.json();
         if (Array.isArray(data.items)) state.todos = data.items;
         state.localEtag = null; // invalidate ETag since todos.json changed
+      } else {
+        toast("保存待办失败");
       }
     } catch (_) {
       toast("保存待办失败");
@@ -1382,7 +1401,10 @@
   // ------------------------------------------------------------------
   function getProjectRuns(pid, includeOffline) {
     const runs = [];
-    for (const srv of Object.values(state.remote.servers || {})) {
+    const projCfg = ((state.local && state.local.projects) || []).find(p => p.id === pid);
+    const boundSet = projCfg && Array.isArray(projCfg.servers) ? new Set(projCfg.servers) : null;
+    for (const [sid, srv] of Object.entries(state.remote.servers || {})) {
+      if (boundSet && !boundSet.has(sid)) continue;
       if (!includeOffline && srv && srv.online === false) continue;
       const list = (srv && srv.runs_by_project && srv.runs_by_project[pid]) || [];
       for (const r of list) runs.push(r);
@@ -1615,16 +1637,26 @@
     state.recLimit = {};
     state.recTagEdit = null;
     state.recNoteEdit = null;
+    state.diskEditServerId = null;
+    state.diskEditValue = "";
     state.highlightTlKey = null;
-    if (route === "home") {
+    if (route === "home" || route === "servers") {
       state.tab = "overview";
     } else {
       const targetTab = tab || "overview";
       state.tab = (targetTab === "records" && !hasRecordsTab(route)) ? "overview" : targetTab;
     }
     const url = new URL(window.location.href);
-    if (route === "home") url.searchParams.delete("project");
-    else url.searchParams.set("project", route);
+    if (route === "home") {
+      url.searchParams.delete("project");
+      url.searchParams.delete("view");
+    } else if (route === "servers") {
+      url.searchParams.delete("project");
+      url.searchParams.set("view", "servers");
+    } else {
+      url.searchParams.delete("view");
+      url.searchParams.set("project", route);
+    }
     window.history.replaceState({}, "", url.toString());
     render();
     const sc = document.querySelector(".content-scroll");
@@ -1677,10 +1709,13 @@
           <button class="sb-item ${state.route === "home" ? "active" : ""}" data-nav-home>
             <span class="sb-nav-ico">${UI_ICONS.home}</span><span>全局总览</span>
           </button>
+          <button class="sb-item ${state.route === "servers" ? "active" : ""}" data-nav-servers>
+            <span class="sb-nav-ico">${UI_ICONS.server}</span><span>服务器资源</span>
+          </button>
         </div>
         <div class="sb-section">
           <span>活跃项目 (${activeProjects.length})</span>
-          <button type="button" class="sb-add-btn" data-copy-onboard title="复制「接入新项目 / 新服务器」的 AI 引导指令">+ 接入</button>
+          <button type="button" class="sb-add-btn" data-copy-onboard title="选择关联服务器并生成「接入新项目」的 AI 引导指令">+ 接入</button>
         </div>
         <div class="sb-list">${activeRows || `<div class="empty-calm">暂无活跃项目</div>`}</div>
         ${archivedProjects.length > 0 ? `
@@ -1725,7 +1760,7 @@
   }
 
   // ------------------------------------------------------------------
-  // Render: Global Home (Part 1: 3 Independent Boxed Panels)
+  // Render: Global Home (Focused Projects + To-Do List)
   // ------------------------------------------------------------------
   function renderFocusBox() {
     const active = ((state.local && state.local.projects) || []).filter(p => !p.archived);
@@ -2017,15 +2052,15 @@
     if (!sshAlias && !host) return null;
 
     let sshCmd = "";
-    if (host) {
+    if (sshAlias) {
+      sshCmd = `ssh ${sshAlias}`;
+    } else {
       const parts = ["ssh"];
       if (proxyJump) parts.push("-J", proxyJump);
       if (auth === "key" && keyPath) parts.push("-i", keyPath);
       if (portNum && portNum !== 22) parts.push("-p", String(portNum));
       parts.push(user ? `${user}@${host}` : host);
       sshCmd = parts.join(" ");
-    } else {
-      sshCmd = `ssh ${sshAlias}`;
     }
 
     const out = {
@@ -2129,8 +2164,10 @@
           ownerTxt = exp && exp !== g.project_id ? `${pname} · ${exp}` : pname;
           ownerTip = g.tracked === false ? `${ownerTxt}（按项目目录识别，未走 run_track）` : ownerTxt;
         } else if (st === "others") {
-          ownerTxt = "占用";
-          ownerTip = g.owner_label ? `占用（${g.owner_label}）` : "占用";
+          ownerTxt = g.owner_label ? `占用 · ${g.owner_label}` : "占用";
+          const tipParts = [ownerTxt];
+          if (g.owner_cwd) tipParts.push(`目录: ${g.owner_cwd}`);
+          ownerTip = tipParts.join(" · ");
         }
         const elapsedTxt = st === "idle" ? "0m" : (formatDurationDHM(g.owner_elapsed) || "0m");
         const navTarget = ((st === "mine" || st === "err") && g.project_id)
@@ -2138,7 +2175,7 @@
           : (hasErr ? gErrs[0].proj.id : null);
         const navAttr = navTarget ? `data-nav-project="${esc(navTarget)}"` : "";
 
-        // Option B: Offline cached GPUs render in unified cool blue so they are unmistakably cached snapshots
+        // Offline cached GPUs render in unified purple so they are unmistakably cached snapshots
         if (isOffline) {
           const dotCls = st === "idle" ? "idle" : "offline";
           const barCls = st === "idle" ? "idle" : "offline";
@@ -2226,9 +2263,10 @@
       const allDisksHtml = disks.length
         ? disks.map(d => fmtDiskInline(d)).join(`<span>·</span>`)
         : "";
-      let diskRowHtml = "";
+      let diskInlineHtml = "";
+      let diskEditRowHtml = "";
       if (isEditingDisk) {
-        diskRowHtml = `
+        diskEditRowHtml = `
           <form class="srv-disk-edit" data-srv-disk-form="${esc(srvCfg.id)}" autocomplete="off">
             <input class="srv-disk-in mono" data-disk-edit-input="${esc(srvCfg.id)}" value="${esc(state.diskEditValue)}" placeholder="/data, /home（逗号或空格分隔）" autocomplete="off" spellcheck="false" ${isSavingDisk ? "disabled" : ""} />
             <button type="submit" class="srv-disk-act save" ${isSavingDisk ? "disabled" : ""}>${isSavingDisk ? "刷新中…" : "保存并刷新"}</button>
@@ -2236,22 +2274,22 @@
           </form>
         `;
       } else if (!isOffline) {
-        diskRowHtml = `
-          <div class="srv-disk">
+        diskInlineHtml = `
+          <span class="srv-disk">
             ${live
               ? `<span class="srv-disk-trigger" data-srv-disk-edit="${esc(srvCfg.id)}" title="点击修改监控路径（支持多个路径）">${allDisksHtml || `<span class="mono">+ 添加监控路径</span>`}</span>`
               : `<span class="mono">连接中…</span>`
             }
-          </div>
+          </span>
         `;
       } else {
         const cfgFallback = (srvCfg.disks || []).map(d => d.mount).filter(Boolean).join(" · ");
-        diskRowHtml = `
-          <div class="srv-disk">
+        diskInlineHtml = `
+          <span class="srv-disk">
             <span class="mono">${live.cached && live.fetched_at ? "缓存 " + esc(fmtSyncStamp(live.fetched_at)) : "暂无缓存"}</span>
             <span>·</span>
             <span class="srv-disk-trigger" data-srv-disk-edit="${esc(srvCfg.id)}" title="点击修改监控路径并重连刷新">${allDisksHtml || `<span class="mono">${cfgFallback ? esc(cfgFallback) : "+ 添加监控路径"}</span>`}</span>
-          </div>
+          </span>
         `;
       }
 
@@ -2261,6 +2299,7 @@
             <div class="srv-title-wrap">
               <span class="srv-name" title="${esc(srvCfg.name)}">${esc(srvCfg.name)}</span>
               ${renderConnBadge(srvCfg.id, live)}
+              ${diskInlineHtml}
             </div>
             <div class="srv-stats mono">
               ${retryBtnHtml}
@@ -2274,7 +2313,7 @@
             </div>
           </div>
 
-          ${diskRowHtml}
+          ${diskEditRowHtml}
 
           ${!collapsed && gpus.length > 0 ? `<div class="gpu-list">${gpuCards}</div>` : ""}
           ${!collapsed && errStrips ? errStrips : ""}
@@ -2295,14 +2334,15 @@
 
   function renderHome() {
     return `
-      <div class="home-grid">
-        <div class="home-left">
-          ${renderFocusBox()}
-          ${renderTodoBox()}
-        </div>
-        ${renderServersBox()}
+      <div class="stack">
+        ${renderFocusBox()}
+        ${renderTodoBox()}
       </div>
     `;
+  }
+
+  function renderServersPage() {
+    return renderServersBox();
   }
 
   // ------------------------------------------------------------------
@@ -2352,9 +2392,14 @@
     const name = (srvCfg && srvCfg.name) || sid;
     const payload = srvCfg ? buildServerSshPayload(srvCfg, live) : null;
     const sshCmd = (payload && payload.ssh_cmd) || (live && live.ssh_host ? `ssh ${live.ssh_host}` : "");
-    const authNote = payload && payload.auth === "password"
-      ? `密码登录${payload.password_hint ? "（" + payload.password_hint + "）" : ""}`
-      : "";
+    let authNote = "";
+    if (payload && payload.auth === "password") {
+      if (payload.password && payload.password !== "<请手动补充>") {
+        authNote = `密码: \`${payload.password}\`${payload.password_hint ? "（" + payload.password_hint + "）" : ""}`;
+      } else {
+        authNote = `密码登录${payload.password_hint ? "（" + payload.password_hint + "）" : ""}`;
+      }
+    }
     return {
       id: sid,
       name,
@@ -2409,11 +2454,20 @@
 
   function buildOnboardPrompt(selectedServerIds) {
     const { guidePath, boardRoot } = getBoardCliPaths();
+    const snippetPath = boardRoot ? `${boardRoot}/AI_SNIPPET.md` : "AI_SNIPPET.md";
     const allSrvs = (state.local && state.local.servers) || [];
     const chosenIds = Array.isArray(selectedServerIds) ? selectedServerIds : [];
     const chosenSrvs = chosenIds
       .map(sid => allSrvs.find(s => s.id === sid))
       .filter(Boolean);
+
+    const rulesSyncBlock = [
+      "",
+      "### 写入本项目 AI 规则文件（防后续新会话忘记看板）",
+      `- 接入完成后，请参考 \`${snippetPath}\` 的协作片段，将其中的 \`<pid>\` 替换为本项目真实 ID（不要把服务器列表写死在 \`AGENTS.md\`，也保留远端跑卡条件句以便项目后续绑定服务器时自动生效），写入**当前具体项目根目录**的 \`AGENTS.md\`（注意不要写到包含多个项目的上级总目录或全局配置；若无法确定项目根目录先问我）：`,
+      "  - 若项目根目录尚无 `AGENTS.md`：直接新建并写入该协作段；若已有：检查是否已包含 `Research Board` 段落——**已存在直接跳过**（仅在项目 ID/路径变更时更新），未包含则追加到末尾（不改动原有内容）。",
+      "  - 同时检查项目根目录的 `CLAUDE.md`：若不存在则新建并写入首行 `@AGENTS.md`（让 Claude Code 与 Codex / Codex CLI / Antigravity 共用同一份 `AGENTS.md`，无需另建 `GEMINI.md`）；若已存在且未引入 `@AGENTS.md` 也不含 `Research Board` 段落，则在首行补 `@AGENTS.md` 或追加该协作段。",
+    ];
 
     const lines = [
       "请帮我把当前项目接入本地 Research Board 看板。",
@@ -2438,26 +2492,34 @@
         "```"
       );
       const missingDirSrvs = chosenSrvs.filter(s => !String(s.remote_board_dir || "").trim());
-      if (missingDirSrvs.length > 0) {
-        const missNames = missingDirSrvs.map(s => `${s.name} (\`${s.id}\`)`).join("、");
-        lines.push(
-          "",
-          `远端目录检查：所选服务器中 ${missNames} 还没填远端看板保存路径，请先问我想建在服务器哪个目录下，确认后再在服务器创建目录、部署 \`run_track.py\` 并同步写回本机 \`config/servers.json\`（用 \`run_track.py --deploy-server <sid> --remote-dir <路径>\` 可自动部署并同步）；已填过路径的服务器核对目录和 \`run_track.py\` 存在即可，并在远端项目根目录写好 \`.board_project\`（内容填本项目 \`id\`，用于识别跑卡归属）。`
-        );
-      } else {
-        lines.push(
-          "",
-          "远端目录检查：所选服务器已填过远端保存路径（见上方 JSON 的 `remote_board_dir`），请先连上去确认目录和 `run_track.py` 是否实际存在——如果还没建好，先问我确认用这个路径还是换别的路径，再部署并同步回本机 `config/servers.json`；另外在远端项目根目录写好 `.board_project`（内容填本项目 `id`，用于识别跑卡归属）。"
-        );
-      }
+      const hasPwSrv = chosenSrvs.some(s => s.ssh && String(s.ssh.auth || "").toLowerCase() === "password");
+      const deployTip = hasPwSrv
+        ? "（注：`run_track.py --deploy-server` 仅支持免密公钥；纯密码认证机请用上方密码协助上传 `run_track.py`，或先配好免密公钥）"
+        : "（用 `run_track.py --deploy-server <sid> --remote-dir <路径>` 可自动部署并同步）";
+      const rdirCheckLine = missingDirSrvs.length > 0
+        ? `3. **远端看板目录**：${missingDirSrvs.map(s => `${s.name} (\`${s.id}\`)`).join("、")} 尚未配置 \`remote_board_dir\`，请先问我想建在服务器哪个目录下（已配过路径的服务器直接连上去核对目录与 \`run_track.py\` 是否实际存在）。`
+        : "3. **远端看板目录**：上方 JSON 已配 `remote_board_dir`，请先连上去核对目录与 `run_track.py` 是否实际存在；如不存在，先问我确认沿用该路径还是换目录。";
+      lines.push(
+        "",
+        "### 接入前先核对与追问（别急着猜或直接写盘）",
+        "请先结合当前工作区代码/文档以及我在对话里已经提供的信息做梳理；**凡是我还没说、说得不够准确、或与服务器实际情况对不上的地方，请直接向我提问并多确认几句**：",
+        "1. **项目定位与近期计划**：项目中文名、核心目标，以及眼前 1–2 个阶段打算做什么（若工作区已有清晰文档或我已说清，简短确认即可）。",
+        "2. **远端项目目录与环境**：本项目在所选服务器上的代码目录（`remote_repo`）、常用运行环境（`env`）和关键数据/模型路径；如目录不存在，先问我是否新建或换路径。",
+        rdirCheckLine,
+        "",
+        `信息都确认清楚后，再按 \`AGENT_GUIDE.md\` 完成：远端建目录并部署 \`run_track.py\`、同步写回本机 \`config/servers.json\`${deployTip}、检查远端 shell 配置（如 \`~/.bashrc\`）是否已有 \`rr\` 快捷别名（若尚无且 \`type rr\` 无已有命令冲突，顺手写入 \`alias rr='python3 <该服务器 remote_board_dir>/run_track.py'\` 方便我手动跑卡；如已指向其他命令先提醒我）、在远端项目根目录写好 \`.board_project\`（内容填本项目 \`id\`），最后用 \`board.py\` 完成项目登记、初始路线与自检。`,
+        ...rulesSyncBlock
+      );
     } else {
-      lines.push("- 本项目关联服务器：无（纯写作 / 调研 / 本地项目，暂不绑定 GPU 服务器，默认不建 `records.json`）");
+      lines.push(
+        "- 本项目关联服务器：无（纯写作 / 调研 / 本地项目，暂不绑定 GPU 服务器，默认不建 `records.json`）",
+        "",
+        "### 接入前先核对与追问（别急着猜或直接写盘）",
+        "请先结合当前工作区代码/文档以及我在对话里已经提供的信息做梳理；**凡是我还没说、说得不够准确、或有歧义的地方（如项目中文名、核心目标、核心文档路径、眼前 1–2 个阶段计划），请直接向我提问并多确认几句**。",
+        "信息确认清楚后，再参考 `AGENT_GUIDE.md` 完成项目接入、初始路线与自检。",
+        ...rulesSyncBlock
+      );
     }
-
-    lines.push(
-      "",
-      "请结合当前工作区代码/文档了解项目情况，信息不全的地方先问我再登记（不要猜）；参考 `AGENT_GUIDE.md` 完成项目接入、初始路线与自检即可。"
-    );
     return lines.join("\n");
   }
 
@@ -2707,12 +2769,19 @@
 
         let srvActiveFails = [];
         if (isOffline) {
-          let seenH = false;
+          const seenHealthySlots = new Set();
+          let seenGlobalHealthy = false;
           for (const r of srvRuns) {
             const rst = r.live_status || r.status;
-            if (rst === "running" || rst === "done") seenH = true;
-            else if ((rst === "failed" || rst === "interrupted") && !seenH && !state.ackRuns[r.run_id]) {
-              srvActiveFails.push(r);
+            const gpuIdxs = parseGpuIndices(r.gpus);
+            if (rst === "running" || rst === "done") {
+              if (gpuIdxs.length > 0) gpuIdxs.forEach(gi => seenHealthySlots.add(gi));
+              else seenGlobalHealthy = true;
+            } else if ((rst === "failed" || rst === "interrupted") && !state.ackRuns[r.run_id]) {
+              const superseded = gpuIdxs.length > 0
+                ? gpuIdxs.every(gi => seenHealthySlots.has(gi))
+                : seenGlobalHealthy;
+              if (!superseded) srvActiveFails.push(r);
             }
           }
         } else {
@@ -2731,7 +2800,7 @@
           }
         }
 
-        // Filter strictly to THIS project's tracked running or failed GPUs (untracked remote_repo matches show on Global Home only)
+        // Filter strictly to THIS project's tracked running or failed GPUs (untracked remote_repo matches show on Servers page only)
         const projGpus = gpus.filter(g => {
           const st = normGpuState(g.state);
           const isSelfActive = (st === "mine" || st === "err") && g.project_id === pid && g.tracked !== false;
@@ -2754,7 +2823,7 @@
           const attachCmd = g.tmux_session ? `tmux a -t ${g.tmux_session}` : "";
           const pidTip = g.pid ? `PID ${g.pid}` : "";
 
-          // Option B: Offline cached GPUs render in unified cool blue (strictly 2 lines)
+          // Offline cached GPUs render in unified purple (strictly 2 lines)
           if (isOffline) {
             const exp = g.exp_label || g.owner_label || "缓存任务";
             let whoHtml = "";
@@ -2892,7 +2961,7 @@
               <div class="psrv-head-r mono">
                 ${retryBtnHtml}
                 ${sshBtnHtml}
-                ${projGpus.length > 0 || pOrphanFails.length > 0 ? `<button class="srv-btn" data-proj-srv-fold="${esc(foldKey)}" title="${collapsed ? "展开" : "收起"}">${collapsed ? "▸" : "▾"}</button>` : ""}
+                ${projGpus.length > 0 || (!isOffline && pOrphanFails.length > 0) ? `<button class="srv-btn" data-proj-srv-fold="${esc(foldKey)}" title="${collapsed ? "展开" : "收起"}">${collapsed ? "▸" : "▾"}</button>` : ""}
               </div>
             </div>
             ${!collapsed ? `
@@ -2907,7 +2976,7 @@
         sig.running ? `${sig.running} 运行中` : "",
         sig.failed ? `${sig.failed} 异常` : "",
         offlineSrvCount ? `${offlineSrvCount} 台未连接` : "",
-      ].filter(Boolean).join(" · ") || (offlineSrvCount === boundSrvIds.length ? "未连接" : "当前无在跑或异常");
+      ].filter(Boolean).join(" · ") || "当前无在跑或异常";
 
       const calmBodyHtml = `
         <div class="psrv-calm">
@@ -2924,7 +2993,7 @@
             <div class="box-title"><span class="box-ico">${UI_ICONS.server}</span>远端运行 <span class="box-meta mono">(${summaryParts})</span></div>
             <div style="display:inline-flex;align-items:center;gap:10px;flex-shrink:0;">
               <button class="btn btn-sm" data-open-proj-srvs="${esc(pid)}" title="选择或取消本项目关联的服务器">关联服务器</button>
-              <button class="link-subtle" data-nav-home title="前往全局总览查看完整机器卡况与空卡">全局全卡 ↗</button>
+              <button class="link-subtle" data-nav-servers title="前往服务器资源查看完整机器卡况与空卡">全局全卡 ↗</button>
             </div>
           </div>
           ${activeSrvBlocks.length > 0 ? activeSrvBlocks.join("") : calmBodyHtml}
@@ -3051,7 +3120,8 @@
     const doneStageCount = stages.filter(st => (st.status || "todo") === "done").length;
     const stagesHtml = stages.length > 0
       ? `<div class="rm-list">${stages.map((st, sIdx) => {
-          const s = st.status || "todo";
+          const rawS = st.status || "todo";
+          const s = (rawS === "done" || rawS === "active" || rawS === "todo") ? rawS : "todo";
           const hasSteps = Array.isArray(st.steps) && st.steps.length > 0;
           const canFold = s !== "active" && hasSteps;
           const stageKey = `${pid}:${sIdx}`;
@@ -3067,7 +3137,8 @@
           const stageTip = [st.title, st.note || ""].filter(Boolean).join(" · ");
           const stepsHtml = showSteps
             ? `<div class="rm-steps">${st.steps.map((sp, stIdx) => {
-                const ss = sp.status || "todo";
+                const rawSs = sp.status || "todo";
+                const ss = (rawSs === "done" || rawSs === "active" || rawSs === "todo") ? rawSs : "todo";
                 const isDone = ss === "done";
                 return `
                   <div class="rm-step ${ss}" ${sp.note ? `title="${esc(sp.note)}"` : ""}>
@@ -3116,7 +3187,11 @@
     const rows = pinnedRows.concat(shownNormal);
     const hiddenCount = normalRows.length - shownNormal.length;
     const isExpanded = limit > REC_PAGE;
-    const checked = state.selectedRecordIds[pid] || [];
+    const validIdSet = new Set(allRows.map(r => r.id));
+    const checked = (state.selectedRecordIds[pid] || []).filter(id => validIdSet.has(id));
+    if (checked.length !== (state.selectedRecordIds[pid] || []).length) {
+      state.selectedRecordIds[pid] = checked;
+    }
 
     const colorList = [
       { id: "gray", label: "素灰" },
@@ -3361,6 +3436,8 @@
     const tlShown = Math.min(hotTlLen + archTlLoadedLen, state.tlLimit[pid] || 20);
     const tlBadge = `${tlShown}/${tlTotal}`;
 
+    if (state.tab === "records" && !showRec) state.tab = "overview";
+
     return `
       <div class="tabs">
         <button class="tab-btn ${state.tab === "overview" ? "active" : ""}" data-set-tab="overview">总览</button>
@@ -3395,7 +3472,7 @@
     const pdata = state.local.data_by_project[d.pid];
     const rec = pdata && pdata.records;
     const row = rec && (rec.rows || []).find(r => r.id === d.rowId);
-    if (!row) return "";
+    if (!row) { state.drawer = null; return ""; }
     const title = getRecordName(row, rec);
     const dateStr = getRecordDate(row);
     const durStr = getRecordDuration(row);
@@ -3412,7 +3489,7 @@
         else if (d.logData && d.logData.ok) {
           const lines = (d.logData.lines || []).map(ln => {
             const isErr = /error|traceback|exception|oom|out of memory|failed/i.test(ln);
-            return isErr ? `<span class="log-err">${esc(ln)}</span>` : `${esc(ln)}\n`;
+            return isErr ? `<span class="log-err">${esc(ln)}</span>\n` : `${esc(ln)}\n`;
           }).join("");
           logBody = `<pre class="log-box">${lines || "(日志为空)"}</pre>`;
         }
@@ -3487,7 +3564,7 @@
     const rec = pdata && pdata.records;
     if (!rec) return "";
     const rows = dm.rowIds.map(id => (rec.rows || []).find(r => r.id === id)).filter(Boolean);
-    if (rows.length < 2) return "";
+    if (rows.length < 2) { state.diffModal = null; return ""; }
 
     const rowMetrics = rows.map(r => getRecordMetrics(r, rec));
     const allMetricKeys = [];
@@ -3634,7 +3711,10 @@
       if (r.note) lines.push(`   - 备注：${r.note}`);
       if (r.server) {
         const sinfo = getServerSshQuickInfo(r.server);
-        lines.push(`   - 服务器：${(sinfo && sinfo.name) || r.server}${sinfo && sinfo.sshCmd ? " ｜ SSH: `" + sinfo.sshCmd + "`" : ""}`);
+        const sParts = [(sinfo && sinfo.name) || r.server];
+        if (sinfo && sinfo.sshCmd) sParts.push("SSH: `" + sinfo.sshCmd + "`");
+        if (sinfo && sinfo.authNote) sParts.push(sinfo.authNote);
+        lines.push(`   - 服务器：${sParts.join(" ｜ ")}`);
       }
       if (r.log_path) lines.push(`   - 日志：\`${r.log_path}\``);
     });
@@ -3810,7 +3890,7 @@
   async function openSearchModal() {
     // Context-aware default: inside a project defaults to THIS project + current tab (records/timeline/all);
     // on Global Home defaults to all projects + all types.
-    const inProj = state.route !== "home";
+    const inProj = state.route !== "home" && state.route !== "servers";
     const defaultScope = inProj ? state.route : "all";
     const defaultType = inProj
       ? (state.tab === "records" ? "records" : (state.tab === "timeline" ? "timeline" : "all"))
@@ -3825,7 +3905,7 @@
     if (!sm) return "";
     const { countLabel, itemsHtml } = renderSearchResultsMarkup(sm);
     const allProjects = (state.local && state.local.projects) || [];
-    const curPid = state.route !== "home" ? state.route : null;
+    const curPid = (state.route !== "home" && state.route !== "servers") ? state.route : null;
     const curProj = curPid ? allProjects.find(p => p.id === curPid) : null;
     const otherProjs = allProjects.filter(p => p.id !== curPid);
     const scopeOpts = [];
@@ -4042,7 +4122,7 @@
                 <div class="form-row-2">
                   <div class="form-fld">
                     <label class="form-lbl">远端看板目录（可选）</label>
-                    <input data-srv-field="remote_board_dir" class="mono" placeholder="如 ~/.research_board（留空首次部署自动创建）" value="${esc(m.remote_board_dir)}" autocomplete="off" spellcheck="false" />
+                    <input data-srv-field="remote_board_dir" class="mono" placeholder="如 ~/.research_board（可选）" value="${esc(m.remote_board_dir)}" autocomplete="off" spellcheck="false" />
                   </div>
                   <div class="form-fld">
                     <label class="form-lbl">跳板机（可选）</label>
@@ -4383,15 +4463,13 @@
       `- 如需更新看板，先看 \`${guidePath}\`。`
     );
     if (hasServers) {
-      const uniqDirs = Array.from(new Set(
-        boundSrvIds
-          .map(sid => {
-            const s = allSrvCfgs.find(x => x.id === sid);
-            return s && s.remote_board_dir ? String(s.remote_board_dir).trim().replace(/\/+$/, "") : "";
-          })
-          .filter(Boolean)
-      ));
-      const rtPath = uniqDirs.length === 1
+      const boundDirs = boundSrvIds.map(sid => {
+        const s = allSrvCfgs.find(x => x.id === sid);
+        return s && s.remote_board_dir ? String(s.remote_board_dir).trim().replace(/\/+$/, "") : "";
+      });
+      const allHaveDir = boundDirs.length > 0 && boundDirs.every(Boolean);
+      const uniqDirs = Array.from(new Set(boundDirs.filter(Boolean)));
+      const rtPath = (allHaveDir && uniqDirs.length === 1)
         ? `${uniqDirs[0]}/run_track.py`
         : "<该服务器 remote_board_dir>/run_track.py";
       lines.push(`- 远端跑实验：跑前核对空卡和剩余磁盘，在 \`tmux\` 中用 \`python3 ${rtPath} -p ${pid} --name <短名> -- <命令>\` 启动。`);
@@ -4460,13 +4538,13 @@
     const searchBtn = `<button class="btn" data-open-search title="搜索全部实验记录与时间线"><span class="btn-ico">${UI_ICONS.search}</span><span>搜索</span></button>`;
     const refreshBtn = `<button class="btn" data-refresh-all ${state.remoteLoading ? "disabled" : ""}><span class="btn-ico">${UI_ICONS.refresh}</span><span>${state.remoteLoading ? "刷新中…" : "刷新"}</span></button>`;
 
-    if (state.route === "home") {
+    if (state.route === "home" || state.route === "servers") {
       return `
         <header class="topbar">
           <div class="tb-left">
             ${reopenBtn}
             <div class="tb-title-wrap">
-              <div class="tb-title">全局总览</div>
+              <div class="tb-title">${state.route === "servers" ? "服务器资源" : "全局总览"}</div>
             </div>
           </div>
           <div class="tb-actions">
@@ -4499,6 +4577,7 @@
   }
 
   function render() {
+    state.pendingRender = false;
     const app = document.getElementById("app");
     if (!state.local) {
       app.innerHTML = `<div style="margin:auto;color:var(--ink-3);">加载中…</div>`;
@@ -4510,8 +4589,11 @@
     const cfgErrs = Object.entries(state.local.config_errors || {})
       .map(([k, v]) => `<div class="err-banner">配置 ${esc(k)} 异常：${esc(v)}</div>`).join("");
 
-    const mainBody = state.route === "home" ? renderHome() : renderProjectView(state.route);
-    const tabsBar = state.route === "home" ? "" : renderProjectTabs(state.route);
+    const isGlobalRoute = state.route === "home" || state.route === "servers";
+    const mainBody = state.route === "home"
+      ? renderHome()
+      : (state.route === "servers" ? renderServersPage() : renderProjectView(state.route));
+    const tabsBar = isGlobalRoute ? "" : renderProjectTabs(state.route);
 
     app.innerHTML = `
       ${renderSidebar()}
@@ -4659,6 +4741,7 @@
       render(); return;
     }
     if (t.closest("[data-nav-home]")) { navigateTo("home"); return; }
+    if (t.closest("[data-nav-servers]")) { navigateTo("servers"); return; }
 
     const navProj = t.closest("[data-nav-project]");
     if (navProj) { navigateTo(navProj.getAttribute("data-nav-project")); return; }
@@ -4731,7 +4814,18 @@
           if (Array.isArray(data.servers)) state.local.servers = data.servers;
           if (Array.isArray(data.projects)) state.local.projects = data.projects;
         }
-        if (state.remote && state.remote.servers) delete state.remote.servers[delId];
+        if (state.remote && state.remote.servers) {
+          delete state.remote.servers[delId];
+          saveRemoteSnap(state.remote.servers, state.remote.queried_at);
+        }
+        if (Array.isArray(state.srvOrder) && state.srvOrder.includes(delId)) {
+          state.srvOrder = state.srvOrder.filter(x => x !== delId);
+          lsSet(LS.srvOrder, state.srvOrder);
+        }
+        if (state.srvCollapsed && state.srvCollapsed[delId] !== undefined) {
+          delete state.srvCollapsed[delId];
+          lsSet(LS.srvCollapsed, state.srvCollapsed);
+        }
         if (state.onboardModal) {
           state.onboardModal.selectedIds = (state.onboardModal.selectedIds || []).filter(x => x !== delId);
         }
@@ -4816,6 +4910,7 @@
         toast(`已同步关联服务器 (${(data.servers || []).length} 台)`);
         if (added.length > 0) {
           await fetchRemote(true);
+          safeRender(true);
         }
       } catch (_) {
         if (state.projSrvModal) { state.projSrvModal.saving = false; render(); }
@@ -4937,7 +5032,7 @@
       const item = state.todos.find(x => x.id === id);
       if (item) {
         item.done = !item.done;
-        item.done_at = item.done ? new Date().toISOString().slice(0, 19).replace("T", " ") : null;
+        item.done_at = item.done ? `${todayISO()} ${nowHMS()}` : null;
         render();
         await persistTodos();
       }
@@ -5077,6 +5172,16 @@
     // Tabs
     const tabBtn = t.closest("[data-set-tab]");
     if (tabBtn) {
+      if (state.recTagEdit) {
+        const ed = state.recTagEdit;
+        state.recTagEdit = null;
+        const cleanTxt = String(ed.text || "").trim();
+        const prevTxt = String(ed.origText || "").trim();
+        const prevLv = ed.origLevel || "gray";
+        if (cleanTxt !== prevTxt || (cleanTxt && (ed.level || "gray") !== prevLv)) {
+          await saveRecordFields(ed.pid, ed.rowId, { tag: cleanTxt ? { text: cleanTxt, level: ed.level || "gray" } : null });
+        }
+      }
       state.tab = tabBtn.getAttribute("data-set-tab");
       render();
       const sc = document.querySelector(".content-scroll");
@@ -5115,14 +5220,13 @@
       const dec = pdoc && (pdoc.decisions || []).find(d => String(d.id) === String(did));
       if (!dec) return;
       const key = `${pid}:${did}`;
-      const chosen = String(state.decChoices[key] || "").trim();
+      const rawChosen = String(state.decChoices[key] || "").trim();
       const note = String(state.decNotes[key] || "").trim();
-      const opt = chosen ? (dec.options || []).find(o => String(o.key) === chosen) : null;
+      const opt = rawChosen ? (dec.options || []).find(o => String(o.key) === rawChosen) : null;
+      const chosen = opt ? rawChosen : "";
       let resNote = "已知晓";
       if (opt && note) resNote = `选方案 ${opt.key}（${opt.label}）；${note}`;
       else if (opt) resNote = `选方案 ${opt.key}（${opt.label}）`;
-      else if (chosen && note) resNote = `选方案 ${chosen}；${note}`;
-      else if (chosen) resNote = `选方案 ${chosen}`;
       else if (note) resNote = note;
       const replySnap = (chosen || note) ? buildDecisionReply(pid, [did], true) : "";
       try {
@@ -5139,7 +5243,9 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) { toast(data.error || "保存失败"); return; }
-        Object.assign(dec, data.decision);
+        const decIdx = (pdoc.decisions || []).findIndex(d => String(d.id) === String(did));
+        if (decIdx >= 0 && data.decision) pdoc.decisions[decIdx] = data.decision;
+        else if (data.decision) Object.assign(dec, data.decision);
         if (data.updated_at) pdoc.updated_at = data.updated_at;
         delete state.decChoices[key];
         delete state.decNotes[key];
@@ -5234,11 +5340,14 @@
         if (!state.archivedDecisions[pid]) {
           try {
             const res = await fetch(`/api/archive?project_id=${encodeURIComponent(pid)}&type=decisions`);
+            if (!res.ok) throw new Error("http " + res.status);
             const data = await res.json();
             state.archivedDecisions[pid] = data.items || [];
+            state.decHistShowArch[pid] = true;
           } catch (_) { toast("加载归档决策失败"); }
+        } else {
+          state.decHistShowArch[pid] = true;
         }
-        state.decHistShowArch[pid] = true;
       }
       render(); return;
     }
@@ -5299,12 +5408,16 @@
       return;
     }
 
-    // Close inline record tag editor on click outside (auto-save without accidentally opening drawer)
+    // Close inline record tag editor on click outside (auto-save only when changed)
     if (state.recTagEdit && !t.closest("[data-rec-tag-form]") && !t.closest("[data-rec-edit-tag]")) {
       const ed = state.recTagEdit;
       state.recTagEdit = null;
       const cleanTxt = String(ed.text || "").trim();
-      await saveRecordFields(ed.pid, ed.rowId, { tag: cleanTxt ? { text: cleanTxt, level: ed.level || "gray" } : null });
+      const prevTxt = String(ed.origText || "").trim();
+      const prevLv = ed.origLevel || "gray";
+      if (cleanTxt !== prevTxt || (cleanTxt && (ed.level || "gray") !== prevLv)) {
+        await saveRecordFields(ed.pid, ed.rowId, { tag: cleanTxt ? { text: cleanTxt, level: ed.level || "gray" } : null });
+      }
       render();
       return;
     }
@@ -5319,11 +5432,15 @@
       const row = rec && (rec.rows || []).find(r => r.id === rid);
       if (row) {
         state.recNoteEdit = null;
+        const initTxt = (row.tag && row.tag.text) || "";
+        const initLv = (row.tag && row.tag.level) || "gray";
         state.recTagEdit = {
           pid,
           rowId: rid,
-          text: (row.tag && row.tag.text) || "",
-          level: (row.tag && row.tag.level) || "gray",
+          text: initTxt,
+          level: initLv,
+          origText: initTxt,
+          origLevel: initLv,
         };
         render();
       }
@@ -5345,7 +5462,8 @@
       const row = rec && (rec.rows || []).find(r => r.id === rid);
       if (row) {
         state.recTagEdit = null;
-        state.recNoteEdit = { pid, rowId: rid, text: row.note || "" };
+        const initNote = row.note || "";
+        state.recNoteEdit = { pid, rowId: rid, text: initNote, origText: initNote };
         render();
       }
       return;
@@ -5451,7 +5569,7 @@
     if (t.closest("[data-toggle-drawer-log]") && state.drawer) {
       const d = state.drawer;
       d.logOpen = !d.logOpen;
-      if (d.logOpen && !d.logData && !d.logLoading) {
+      if (d.logOpen && (!d.logData || !d.logData.ok) && !d.logLoading) {
         const pdata = state.local.data_by_project[d.pid];
         const row = pdata.records.rows.find(r => r.id === d.rowId);
         if (row && row.log_path) {
@@ -5495,7 +5613,7 @@
       const dm = state.diffModal;
       const pdata = state.local && state.local.data_by_project && state.local.data_by_project[dm.pid];
       const rec = pdata && pdata.records;
-      const rows = (rec && rec.rows || []).filter(r => dm.rowIds.includes(r.id));
+      const rows = dm.rowIds.map(id => ((rec && rec.rows) || []).find(r => r.id === id)).filter(Boolean);
       if (rows.length >= 2) {
         await copyText(buildDiffAnalysisPrompt(dm.pid, rows), `已复制 ${rows.length} 条实验对比给 AI`);
       }
@@ -5679,11 +5797,14 @@
         if (!state.archivedTimeline[pid]) {
           try {
             const res = await fetch(`/api/archive?project_id=${encodeURIComponent(pid)}&type=timeline`);
+            if (!res.ok) throw new Error("http " + res.status);
             const data = await res.json();
             state.archivedTimeline[pid] = data.items || [];
+            state.tlShowArch[pid] = true;
           } catch (_) { toast("加载归档失败"); }
+        } else {
+          state.tlShowArch[pid] = true;
         }
-        state.tlShowArch[pid] = true;
       }
       render(); return;
     }
@@ -5793,7 +5914,9 @@
       const ed = state.recNoteEdit;
       state.recNoteEdit = null;
       const nextNote = String(t.value || "").trim();
-      await saveRecordFields(ed.pid, ed.rowId, { note: nextNote });
+      if (nextNote !== String(ed.origText || "").trim()) {
+        await saveRecordFields(ed.pid, ed.rowId, { note: nextNote });
+      }
       render();
       return;
     }
@@ -5817,7 +5940,7 @@
         important: state.todoDraftImportant,
         done: false,
         note: "",
-        created_at: new Date().toISOString().slice(0, 19).replace("T", " "),
+        created_at: `${todayISO()} ${nowHMS()}`,
         done_at: null,
       });
       state.todoDraftTitle = "";
@@ -5888,8 +6011,15 @@
           if (!state.projSrvModal.selectedIds.includes(savedSid)) state.projSrvModal.selectedIds.push(savedSid);
         }
         render();
+        const isPwAuth = m.auth === "password";
         toast(data.created ? `已添加服务器 ${m.name}，正在尝试连接…` : `已更新服务器 ${m.name}，正在尝试连接…`);
-        await retrySingleServer(savedSid, { customToast: `${m.name} 已保存并连接` });
+        await retrySingleServer(savedSid, {
+          bypassLoading: true,
+          customToast: `${m.name} 已保存并连接`,
+          offlineToast: isPwAuth
+            ? `${m.name} 已保存（纯密码机需配免密才可看卡，复制给 AI 不受影响）`
+            : `${m.name} 已保存（当前未连接）`,
+        });
       } catch (_) {
         if (state.srvModal) { state.srvModal.saving = false; render(); }
         toast("网络异常，保存失败");
@@ -5927,6 +6057,30 @@
       if (state.recTagEdit) { state.recTagEdit = null; render(); return; }
       if (state.recNoteEdit) { state.recNoteEdit = null; render(); return; }
     }
+    if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) {
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+      if (state.srvModal || state.onboardModal || state.projSrvModal || state.searchModal || state.renameModal || state.diffModal || state.drawer || state.menuProjectId || state.todoMenuId || state.calPop || state.todoEditingId || state.diskEditServerId || state.recTagEdit || state.recNoteEdit) return;
+      e.preventDefault();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (e.shiftKey) {
+        if (state.route !== "servers") navigateTo("servers");
+        return;
+      }
+      if (state.route === "home") {
+        navigateTo("servers");
+      } else if (state.route === "servers") {
+        navigateTo("home");
+      } else if (state.local) {
+        const tabs = hasRecordsTab(state.route) ? ["overview", "records", "timeline"] : ["overview", "timeline"];
+        const curIdx = tabs.indexOf(state.tab);
+        state.tab = tabs[((curIdx < 0 ? 0 : curIdx) + 1) % tabs.length];
+        render();
+        const sc = document.querySelector(".content-scroll");
+        if (sc) sc.scrollTop = 0;
+      }
+      return;
+    }
     if (e.key === "Enter" && (e.target.hasAttribute("data-todo-edit-input") || e.target.hasAttribute("data-rec-note-in"))) {
       e.target.blur();
     }
@@ -5957,6 +6111,7 @@
     if (params.get("reset_ui") === "1") {
       try {
         for (const k of Object.values(LS)) localStorage.removeItem(k);
+        sessionStorage.removeItem(SS_REMOTE_SNAP);
       } catch (_) {}
       state.sidebarCollapsed = false;
       state.srvOrder = [];
@@ -5970,6 +6125,7 @@
       window.history.replaceState({}, "", cleanUrl);
     }
     const pid = params.get("project");
+    const viewParam = params.get("view");
     const simOff = params.get("sim_offline");
     if (simOff) {
       for (const tok of simOff.split(",")) {
@@ -5977,15 +6133,37 @@
         if (parts[0]) state.simOffline[parts[0]] = parts[1] === "nocache" ? "nocache" : "cached";
       }
     }
-    await fetchLocal(true);
+    // Pre-hydrate last known GPU cards from sessionStorage so Cmd+R renders instantly without blank "连接中..." shell
+    const snap = loadRemoteSnap();
+    if (snap && snap.servers) {
+      state.remote.servers = applySimOffline(snap.servers);
+      state.remote.queried_at = snap.queried_at || "";
+    }
+    // Cmd+R / page reload is an explicit user refresh: bypass 30s cooldown (force=1) in parallel with local fetch
+    const remotePromise = fetchRemote(true);
+    try {
+      await fetchLocal(true);
+    } catch (err) {
+      const app = document.getElementById("app");
+      if (app) {
+        app.innerHTML = `<div style="margin:auto;text-align:center;color:var(--ink-2);padding:24px;"><div style="margin-bottom:10px;">本地看板服务连接失败：${esc(err && err.message ? err.message : String(err))}</div><button class="btn btn-accent" onclick="location.reload()">重新加载</button></div>`;
+      }
+      return;
+    }
     state.lastLocalSyncAt = nowHMS();
     state.lastSyncAt = state.lastLocalSyncAt;
     if (pid && state.local && (state.local.projects || []).some(p => p.id === pid)) {
       state.route = pid;
+    } else if (viewParam === "servers") {
+      state.route = "servers";
+    } else if (pid) {
+      params.delete("project");
+      const cleanUrl = window.location.pathname + (params.toString() ? "?" + params.toString() : "");
+      window.history.replaceState({}, "", cleanUrl);
     }
     render();
-    await fetchRemote(false);
-    safeRender(true);
+    await remotePromise;
+    safeRender(false);
   })();
 })();
 </script>

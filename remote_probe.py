@@ -231,22 +231,26 @@ class RemoteProbeManager:
             "ConnectTimeout={}".format(connect_timeout),
         ]
         if ssh_host:
-            return base + [ssh_host], ssh_host
+            if ssh_host.startswith("-"):
+                return None, ""
+            return base + ["--", ssh_host], ssh_host
         host = str(ssh_cfg.get("host") or "").strip()
-        if not host:
+        if not host or host.startswith("-"):
             return None, ""
         user = str(ssh_cfg.get("user") or "").strip()
+        if user.startswith("-"):
+            return None, ""
         port = ssh_cfg.get("port")
         key_path = str(ssh_cfg.get("key_path") or "").strip()
         proxy_jump = str(ssh_cfg.get("proxy_jump") or "").strip()
-        if proxy_jump:
+        if proxy_jump and not proxy_jump.startswith("-"):
             base += ["-J", proxy_jump]
         if key_path:
             base += ["-i", os.path.expanduser(key_path)]
         if port is not None and str(port).strip().isdigit():
             base += ["-p", str(int(str(port).strip()))]
         target = "{}@{}".format(user, host) if user else host
-        return base + [target], target
+        return base + ["--", target], target
 
     @staticmethod
     def _build_tmux_attach_cmd(server: Dict[str, Any], session_name: str) -> str:
@@ -288,11 +292,11 @@ class RemoteProbeManager:
             rdir = proj.get("remote_board_dir") or default_rdir
             runs_file = os.path.join(rdir.rstrip("/"), pid, "runs.jsonl")
             if runs_file.startswith("~/"):
-                qpath = '"$HOME/' + runs_file[2:].replace('"', '\\"') + '"'
+                qpath = '"$HOME"/' + shlex.quote(runs_file[2:])
             else:
                 qpath = shlex.quote(runs_file)
             run_cmds.append(
-                'echo "PROJ:{0}"; if [ -f {1} ]; then tail -n 80 {1}; fi'.format(pid, qpath)
+                'echo "PROJ:{0}"; if [ -f {1} ]; then tail -n 300 {1}; fi'.format(pid, qpath)
             )
         runs_section_cmd = "; ".join(run_cmds) if run_cmds else "true"
 
@@ -309,7 +313,7 @@ class RemoteProbeManager:
                 'echo "===RB_CWD==="',
                 'for _p in $(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits 2>/dev/null | sort -u); do [ -n "$_p" ] && _c=$(readlink -f "/proc/$_p/cwd" 2>/dev/null || readlink "/proc/$_p/cwd" 2>/dev/null || true) && [ -n "$_c" ] && printf "%s|%s\\n" "$_p" "$_c"; done',
                 'echo "===RB_PS==="',
-                "ps -eo pid=,ppid=,user=,etimes=,args= 2>/dev/null || true",
+                "ps -eo pid=,ppid=,user:32=,etimes=,args= 2>/dev/null || ps -eo pid=,ppid=,user=,etimes=,args= 2>/dev/null || true",
                 'echo "===RB_DISK==="',
                 disk_cmd,
                 'echo "===RB_TMUX==="',
@@ -342,7 +346,11 @@ class RemoteProbeManager:
             short_err = err_lines[-1] if err_lines else "退出码 {}".format(proc.returncode)
             low = raw_err.lower()
             if "permission denied" in low or "passphrase" in low:
-                short_err = "免密认证失败（请检查 ssh-agent 或 ~/.ssh/config 密钥配置）"
+                is_pw_auth = isinstance(server.get("ssh"), dict) and str(server["ssh"].get("auth") or "").lower() == "password"
+                if is_pw_auth:
+                    short_err = "密码认证机需先配置免密公钥才可实时看卡（SSH 复制与 AI 接入不受影响）"
+                else:
+                    short_err = "免密认证失败（请检查 ssh-agent 或 ~/.ssh/config 密钥配置）"
             elif "host key verification failed" in low:
                 short_err = "首次连接需先在终端手动 ssh {} 确认主机指纹".format(ssh_target)
             elif "could not resolve hostname" in low:
@@ -394,8 +402,6 @@ class RemoteProbeManager:
                 return pid
         if full_args:
             for pid, rpath in repo_rules:
-                if (rpath + "/") in full_args:
-                    return pid
                 if re.search(r"(?:^|[\s=\"'])" + re.escape(rpath) + r"(?:$|[\s/\"'])", full_args):
                     return pid
         return None
@@ -451,15 +457,6 @@ class RemoteProbeManager:
                     "user": parts[2],
                     "elapsed_sec": elapsed,
                     "args": parts[4] if len(parts) > 4 else "",
-                }
-            elif len(parts) >= 3 and parts[0].isdigit():
-                pid = int(parts[0])
-                elapsed = int(parts[2]) if parts[2].isdigit() else 0
-                ps_map[pid] = {
-                    "ppid": 0,
-                    "user": parts[1],
-                    "elapsed_sec": elapsed,
-                    "args": parts[3] if len(parts) > 3 else "",
                 }
 
         # Parse tmux
@@ -557,9 +554,12 @@ class RemoteProbeManager:
                 idx = int(cols[0])
                 mem_used_gb = round(float(cols[3]) / 1024.0, 1)
                 mem_total_gb = round(float(cols[4]) / 1024.0, 1)
-                util = int(float(cols[5]))
             except ValueError:
                 continue
+            try:
+                util = int(float(cols[5]))
+            except ValueError:
+                util = 0
             is_idle = mem_used_gb < 1.0 and util < 5
             gobj: Dict[str, Any] = {
                 "index": idx,
@@ -569,6 +569,7 @@ class RemoteProbeManager:
                 "util_pct": util,
                 "state": "idle" if is_idle else "others",
                 "owner_label": "",
+                "owner_cwd": "",
                 "owner_elapsed": "",
                 "project_id": None,
                 "run_id": None,
@@ -581,6 +582,7 @@ class RemoteProbeManager:
             gpus.append(gobj)
             uuid_to_gpu[cols[1]] = gobj
 
+        others_best_mem: Dict[int, float] = {}
         for line in sections["APPS"]:
             cols = [c.strip() for c in line.split(",")]
             if len(cols) < 4:
@@ -616,11 +618,16 @@ class RemoteProbeManager:
                     if ppid <= 1:
                         break
                     cur_p = ppid
+            pid_cwd = cwd_map.get(pid, "")
             if not matched_run and remote_user and puser == remote_user:
-                matched_run = active_gpu_to_run.get(gobj["index"])
+                cand_run = active_gpu_to_run.get(gobj["index"])
+                if cand_run:
+                    cand_pid = str(cand_run.get("project_id") or "")
+                    cand_rules = [(rp_id, rp_dir) for rp_id, rp_dir in repo_rules if rp_id == cand_pid]
+                    if not cand_rules or self._match_project_by_repo(pid_cwd, full_args, cand_rules) == cand_pid:
+                        matched_run = cand_run
             matched_proj = matched_run.get("project_id") if matched_run else None
             tracked = bool(matched_run)
-            pid_cwd = cwd_map.get(pid, "")
             if not tracked:
                 repo_proj = self._match_project_by_repo(pid_cwd, full_args, repo_rules)
                 if repo_proj:
@@ -655,11 +662,16 @@ class RemoteProbeManager:
                     gobj["tmux_session"] = (matched_run.get("tmux_session") if matched_run else "") or ""
             elif gobj["state"] not in ("mine", "err"):
                 gobj["state"] = "others"
-                if not gobj["owner_label"]:
-                    gobj["owner_label"] = "{}/{}".format(puser, short_cmd) if puser != "?" else short_cmd
+                gidx = gobj["index"]
+                if not gobj["owner_label"] or mem_gb > others_best_mem.get(gidx, -1.0):
+                    others_best_mem[gidx] = mem_gb
+                    gobj["owner_label"] = self._extract_others_label(
+                        puser, remote_user, pid_cwd, full_args, short_cmd
+                    )
+                    gobj["owner_cwd"] = pid_cwd
                     gobj["owner_elapsed"] = elapsed
                     gobj["pid"] = pid if pid > 0 else None
-                    gobj["command"] = full_args[:100]
+                    gobj["command"] = full_args[:160]
 
         # Parse Disks (with primary flag)
         disk_cfgs = [d for d in server.get("disks", []) if "mount" in d]
@@ -744,7 +756,7 @@ class RemoteProbeManager:
             return {"ok": False, "error": "服务器未配置 ssh_host 或 ssh.host", "lines": []}
         n = max(10, min(300, int(lines)))
         if log_path.startswith("~/"):
-            qpath = '"$HOME/' + log_path[2:].replace('"', '\\"') + '"'
+            qpath = '"$HOME"/' + shlex.quote(log_path[2:])
         else:
             qpath = shlex.quote(log_path)
         remote_cmd = "if [ -f {0} ]; then tail -n {1} -- {0}; else echo '__RB_LOG_NOT_FOUND__'; fi".format(
@@ -765,7 +777,8 @@ class RemoteProbeManager:
                     "error": (proc.stderr or "").strip() or "SSH 读取日志失败",
                     "lines": [],
                 }
-            if "__RB_LOG_NOT_FOUND__" in proc.stdout:
+            out_lines = proc.stdout.splitlines()
+            if out_lines == ["__RB_LOG_NOT_FOUND__"]:
                 return {
                     "ok": False,
                     "error": "远端日志文件不存在: {}".format(log_path),
@@ -774,7 +787,7 @@ class RemoteProbeManager:
             return {
                 "ok": True,
                 "log_path": log_path,
-                "lines": proc.stdout.splitlines(),
+                "lines": out_lines,
                 "fetched_at": datetime.now().strftime("%H:%M:%S"),
             }
         except subprocess.TimeoutExpired:
@@ -824,6 +837,142 @@ class RemoteProbeManager:
         code = rec.get("exit_code")
         return "进程非零退出（exit_code={}）".format(code) if code is not None else "运行异常退出"
 
+    _SYS_PATH_ROOTS = {
+        "usr", "bin", "sbin", "lib", "lib64", "opt", "etc", "var",
+        "run", "tmp", "proc", "sys", "dev", "snap", "boot", "nix",
+    }
+    _GENERIC_ROOT_SEG_RE = re.compile(
+        r"^(?:data\d*|mnt|home|users?|workspaces?|work|shared?|public|"
+        r"disk\d*|nvme\d*|ssd\d*|hdd\d*|storage\d*|raid\d*|nfs\d*|scratch\d*|"
+        r"autodl-tmp|autodl-fs|root|projects?|local|media|srv|volumes?|opt)$",
+        re.I,
+    )
+    _ENV_BOUNDARY_SEG_RE = re.compile(
+        r"^(?:\.?venv|conda|\.?conda|miniconda\d*|anaconda\d*|mambaforge|miniforge\d*|"
+        r"envs?|environments?|bin|lib\d*|site-packages|dist-packages|__pycache__)$",
+        re.I,
+    )
+    _TRAILING_GENERIC_SEGS = {
+        "src", "scripts", "script", "notebooks", "notebook", "code", "codes",
+        "experiments", "experiment", "exp", "exps", "runs", "run",
+        "outputs", "output", "logs", "log", "train", "training",
+        "eval", "evaluation", "tests", "test", "assignments", "tools", "tool",
+        "utils", "models", "checkpoints", "ckpt",
+    }
+    _DATA_FLAG_RE = re.compile(
+        r"^--?(?:model|data|dataset|ckpt|checkpoint|resume|output|out|log|"
+        r"save|cache|dir|path|f|file|config|cfg|weights|pretrained|tokenizer)\b",
+        re.I,
+    )
+
+    @classmethod
+    def _is_sys_path(cls, path: str) -> bool:
+        p = (path or "").strip()
+        if not p.startswith("/"):
+            return True
+        segs = [s for s in p.split("/") if s]
+        if not segs:
+            return True
+        return segs[0].lower() in cls._SYS_PATH_ROOTS
+
+    @classmethod
+    def _extract_others_label(
+        cls, puser: str, remote_user: str, cwd: str, full_args: str, short_cmd: str
+    ) -> str:
+        """Extract concise 'user · folder/sub' (or 'folder/sub' on shared accounts) for yellow GPUs."""
+        raw_user = (puser or "").strip()
+        user_known = bool(raw_user and raw_user != "?")
+        rem_user = (remote_user or "").strip()
+
+        candidates: List[str] = []
+        if cwd and not cls._is_sys_path(cwd):
+            candidates.append(cwd.strip())
+
+        if full_args:
+            try:
+                toks = shlex.split(full_args)
+            except ValueError:
+                toks = full_args.split()
+            if toks:
+                exe = toks[0].strip()
+                script_candidates: List[str] = []
+                other_arg_candidates: List[str] = []
+                skip_next_val = False
+                for tok in toks[1:]:
+                    t = tok.strip()
+                    if not t:
+                        continue
+                    if skip_next_val:
+                        skip_next_val = False
+                        continue
+                    if t.startswith("-"):
+                        if "=" not in t and (t in ("-m", "-c", "-o", "-f") or cls._DATA_FLAG_RE.match(t)):
+                            skip_next_val = True
+                        continue
+                    if t.startswith("/") and not cls._is_sys_path(t):
+                        low_t = t.lower()
+                        if low_t.endswith((".py", ".sh", ".ipynb", ".rb", ".pl", ".js", ".ts")):
+                            script_candidates.append(os.path.dirname(t))
+                        elif not low_t.endswith(
+                            (".json", ".yaml", ".yml", ".pt", ".pth", ".bin", ".safetensors", ".ckpt", ".log", ".txt", ".csv")
+                        ):
+                            other_arg_candidates.append(
+                                os.path.dirname(t) if "." in os.path.basename(t) else t
+                            )
+                candidates.extend(script_candidates)
+                candidates.extend(other_arg_candidates)
+                if exe.startswith("/") and not cls._is_sys_path(exe):
+                    candidates.append(os.path.dirname(exe))
+
+        display_user = raw_user
+        best_segs: List[str] = []
+        for cand in candidates:
+            segs = [s for s in cand.split("/") if s and s != "."]
+            cut_idx = len(segs)
+            for idx, seg in enumerate(segs):
+                if cls._ENV_BOUNDARY_SEG_RE.match(seg):
+                    cut_idx = idx
+                    break
+            segs = segs[:cut_idx]
+            while segs and cls._GENERIC_ROOT_SEG_RE.match(segs[0]):
+                segs.pop(0)
+            if segs and user_known:
+                first_low = segs[0].lower()
+                raw_low = raw_user.lower()
+                if first_low == raw_low:
+                    segs.pop(0)
+                elif (
+                    raw_user.endswith("+")
+                    and len(raw_user) >= 5
+                    and first_low.startswith(raw_low[:-1])
+                ):
+                    display_user = segs.pop(0)
+            if segs and rem_user and segs[0].lower() == rem_user.lower():
+                segs.pop(0)
+            while len(segs) > 1 and cls._GENERIC_ROOT_SEG_RE.match(segs[0]):
+                segs.pop(0)
+            while len(segs) > 1 and segs[-1].lower() in cls._TRAILING_GENERIC_SEGS:
+                segs.pop()
+            if segs:
+                best_segs = segs
+                break
+
+        same_account = bool(user_known and rem_user and display_user.lower() == rem_user.lower())
+        fallback_cmd = (short_cmd or "").strip()
+        if fallback_cmd == "proc":
+            fallback_cmd = ""
+
+        if user_known and not same_account:
+            if best_segs:
+                return "{} · {}".format(display_user, "/".join(best_segs[:2]))
+            if fallback_cmd:
+                return "{} · {}".format(display_user, fallback_cmd)
+            return display_user
+
+        if best_segs:
+            return "/".join(best_segs[:3])
+        return fallback_cmd
+
     @staticmethod
     def _shorten_cmd(args: str) -> str:
         s = (args or "").strip()
@@ -831,7 +980,7 @@ class RemoteProbeManager:
             return "proc"
         parts = s.split()
         base = os.path.basename(parts[0])
-        if base in ("python", "python3", "bash", "sh", "torchrun") and len(parts) > 1:
+        if (base in ("python", "python3", "bash", "sh", "torchrun") or re.match(r"^python3\.\d+$", base)) and len(parts) > 1:
             for tok in parts[1:]:
                 if not tok.startswith("-"):
                     base = os.path.basename(tok)
@@ -984,7 +1133,7 @@ class RemoteProbeManager:
                         "mem_total_gb": 24.0,
                         "util_pct": 0,
                         "state": "others",
-                        "owner_label": "alice/llm-infer",
+                        "owner_label": "alice · llm-infer",
                         "owner_elapsed": "6h29m",
                         "project_id": None,
                         "run_id": None,
@@ -1003,7 +1152,7 @@ class RemoteProbeManager:
                         "mem_total_gb": 24.0,
                         "util_pct": 100,
                         "state": "others",
-                        "owner_label": "alice/bench-probe",
+                        "owner_label": "alice · bench-probe",
                         "owner_elapsed": "4h29m",
                         "project_id": None,
                         "run_id": None,
@@ -1060,7 +1209,7 @@ class RemoteProbeManager:
                             "tmux_session": "bp_s1_bs4",
                             "command": "bash run_s1.sh --split dev40 --micro_bs 4 --lr 2e-5",
                             "error_summary": "CUDA out of memory: Tried to allocate 1.84 GiB (GPU 0; 23.69 GiB total)",
-                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261207_0218_s1_bs32_oom.log",
+                            "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261209_1042_s1_bs4_oom.log",
                         },
                         {
                             "run_id": "20261209_0115_s1_input_only",
@@ -1118,21 +1267,19 @@ class RemoteProbeManager:
                 {
                     "index": 0,
                     "name": "A800 80G",
-                    "mem_used_gb": 14.8,
+                    "mem_used_gb": 0.0,
                     "mem_total_gb": 80.0,
-                    "util_pct": 91,
-                    "state": "mine",
-                    "owner_label": "fsdp2_sft",
-                    "owner_elapsed": "38m",
-                    "project_id": "cs336-r1",
-                    "run_id": "20261207_1930_fsdp2_sft",
-                    "exp_label": "fsdp2_sft",
-                    "pid": 22310,
-                    "command": "torchrun --nproc_per_node=1 train_fsdp2.py --micro_bs 2 --grad_accum 8 --lr 2e-5",
-                    "tmux_session": "fsdp_r1",
-                    "processes": [
-                        {"pid": 22310, "user": "me", "cmd": "train_fsdp2.py", "elapsed": "38m", "mem_gb": 14.8, "is_mine": True, "project_id": "cs336-r1"}
-                    ],
+                    "util_pct": 0,
+                    "state": "idle",
+                    "owner_label": "",
+                    "owner_elapsed": "",
+                    "project_id": None,
+                    "run_id": None,
+                    "exp_label": "",
+                    "pid": None,
+                    "command": "",
+                    "tmux_session": "",
+                    "processes": [],
                 },
                 {
                     "index": 1,
@@ -1177,7 +1324,7 @@ class RemoteProbeManager:
                     "mem_total_gb": 80.0,
                     "util_pct": 88,
                     "state": "others",
-                    "owner_label": "bob/vllm-server",
+                    "owner_label": "bob · vllm-server",
                     "owner_elapsed": "14h8m",
                     "project_id": None,
                     "run_id": None,
@@ -1198,7 +1345,6 @@ class RemoteProbeManager:
                 },
             ),
             "tmux": [
-                {"name": "fsdp_r1", "windows": 1, "uptime": "38m", "attached": False, "attach_cmd": "tmux a -t fsdp_r1"},
                 {"name": "s1_kl01", "windows": 1, "uptime": "52m", "attached": False, "attach_cmd": "tmux a -t s1_kl01"},
             ],
             "runs_by_project": {
@@ -1241,24 +1387,6 @@ class RemoteProbeManager:
                         "log_path": "/data/YOUR_NAME/research_board/sdft-paper/logs/20261209_0815_s1_kl02_full.log",
                     },
                 ],
-                "cs336-r1": [
-                    {
-                        "run_id": "20261207_1930_fsdp2_sft",
-                        "exp_label": "fsdp2_sft",
-                        "project_id": "cs336-r1",
-                        "status": "running",
-                        "live_status": "running",
-                        "started_at": "2026-12-07 19:30:05",
-                        "duration": "38m",
-                        "server": sid,
-                        "ssh_host": "mock-gpu-a800",
-                        "gpus": "0",
-                        "pid": 22310,
-                        "tmux_session": "fsdp_r1",
-                        "command": "torchrun --nproc_per_node=1 train_fsdp2.py --micro_bs 2 --grad_accum 8 --lr 2e-5",
-                        "log_path": "/data/YOUR_NAME/research_board/cs336-r1/logs/20261207_1930_fsdp2_sft.log",
-                    }
-                ]
             },
         }
 

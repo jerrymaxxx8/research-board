@@ -27,10 +27,19 @@ def _load_json(path: str, default: Any) -> Any:
         return json.load(fh)
 
 
-def _atomic_write_json(path: str, obj: Any) -> None:
+def _atomic_write_json(path: str, obj: Any, mode: Optional[int] = None) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as fh:
+    if mode is not None:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        try:
+            os.chmod(tmp, mode)
+        except OSError:
+            pass
+        fh = os.fdopen(fd, "w", encoding="utf-8")
+    else:
+        fh = open(tmp, "w", encoding="utf-8")
+    with fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     os.replace(tmp, path)
@@ -203,7 +212,7 @@ def cmd_init(args: argparse.Namespace) -> None:
                 existing["servers"] = servers_list
         _atomic_write_json(cfg_path, doc)
 
-    pdir = os.path.join(data_root, pid)
+    pdir = _resolve_project_dir(pid)
     ppath = os.path.join(pdir, "project.json")
     tpath = os.path.join(pdir, "timeline.jsonl")
     with _project_lock(pdir):
@@ -277,41 +286,50 @@ def cmd_stage(args: argparse.Namespace) -> None:
 
 
 def _next_decision_id(pdir: str, existing_decisions: List[Dict[str, Any]]) -> str:
-    """Generate the next unused d<N> ID across both active decisions and archive/decisions*.jsonl."""
+    """Generate the next unused d<N> ID across active decisions and archive/decisions*.json(l)."""
     max_num = 0
     seen_ids = set()
-    for d in existing_decisions:
-        if not isinstance(d, dict):
-            continue
-        did = str(d.get("id") or "").strip()
+
+    def _record_did(obj: Any) -> None:
+        nonlocal max_num
+        if not isinstance(obj, dict):
+            return
+        did = str(obj.get("id") or "").strip()
         if did:
             seen_ids.add(did)
             m = re.match(r"^d(\d+)$", did)
             if m:
                 max_num = max(max_num, int(m.group(1)))
+
+    for d in existing_decisions:
+        _record_did(d)
     arch_dir = os.path.join(pdir, "archive")
     if os.path.isdir(arch_dir):
         for fname in os.listdir(arch_dir):
-            if not (fname.startswith("decisions") and fname.endswith(".jsonl")):
+            if not fname.startswith("decisions"):
                 continue
             fpath = os.path.join(arch_dir, fname)
-            try:
-                with open(fpath, "r", encoding="utf-8") as fh:
-                    for line in fh:
-                        if not line.strip():
-                            continue
-                        try:
-                            obj = json.loads(line)
-                        except Exception:
-                            continue
-                        did = str((obj or {}).get("id") or "").strip()
-                        if did:
-                            seen_ids.add(did)
-                            m = re.match(r"^d(\d+)$", did)
-                            if m:
-                                max_num = max(max_num, int(m.group(1)))
-            except OSError:
-                pass
+            if fname.endswith(".json"):
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        doc = json.load(fh)
+                    items = doc.get("decisions", []) if isinstance(doc, dict) else (doc if isinstance(doc, list) else [])
+                    for item in items:
+                        _record_did(item)
+                except Exception:
+                    pass
+            elif fname.endswith(".jsonl"):
+                try:
+                    with open(fpath, "r", encoding="utf-8") as fh:
+                        for line in fh:
+                            if not line.strip():
+                                continue
+                            try:
+                                _record_did(json.loads(line))
+                            except Exception:
+                                continue
+                except OSError:
+                    pass
     cand_num = max_num + 1
     while "d{}".format(cand_num) in seen_ids:
         cand_num += 1
@@ -383,7 +401,14 @@ def cmd_decision_resolve(args: argparse.Namespace) -> None:
                 item["resolved_at"] = _now_str()
                 if args.note:
                     item["resolution_note"] = args.note
-                elif not chosen and not item.get("resolution_note"):
+                elif chosen:
+                    opt_label = ""
+                    for o in item.get("options") or []:
+                        if isinstance(o, dict) and str(o.get("key") or "").strip() == chosen:
+                            opt_label = str(o.get("label") or "").strip()
+                            break
+                    item["resolution_note"] = "选方案 {}（{}）".format(chosen, opt_label) if opt_label else "选方案 {}".format(chosen)
+                elif not item.get("resolution_note"):
                     item["resolution_note"] = "已知晓"
                 found = True
                 break
@@ -565,8 +590,6 @@ def cmd_record_upsert(args: argparse.Namespace) -> None:
         rows.sort(key=_record_sort_key, reverse=True)
         _atomic_write_json(rpath, rdoc)
     print("OK record {}: {}".format("updated" if replaced else "added", row["id"]))
-    if len(str(row.get("note") or "")) > 36:
-        print("WARN: record note > 36 chars (recommended <= 24 chars for clean table scan)")
     if not row.get("metrics") and not row.get("cells"):
         print("WARN: record has empty 'metrics' dict (put key scores/losses in metrics for Drawer & Diff)")
 
@@ -594,6 +617,19 @@ def cmd_server_upsert(args: argparse.Namespace) -> None:
                 srv["name"] = args.name.strip()[:80]
             if args.clear_mock:
                 srv.pop("mock", None)
+                srv.pop("mock_offline", None)
+                srv.pop("mock_offline_reason", None)
+
+        for flag_name, flag_val in (
+            ("--ssh-host", args.ssh_host),
+            ("--host", args.host),
+            ("--user", args.user),
+            ("--proxy-jump", args.proxy_jump),
+        ):
+            if flag_val is not None and flag_val.strip().startswith("-"):
+                raise SystemExit("ERROR: {} cannot start with '-'".format(flag_name))
+        if args.port is not None and not (1 <= int(args.port) <= 65535):
+            raise SystemExit("ERROR: --port must be between 1 and 65535")
 
         if args.ssh_host is not None:
             if args.ssh_host.strip():
@@ -657,15 +693,21 @@ def cmd_server_upsert(args: argparse.Namespace) -> None:
                 if isinstance(d, dict) and d.get("mount")
             }
             new_disks: List[Dict[str, Any]] = []
-            for idx, raw_m in enumerate(args.disks.split(",")):
+            seen_m = set()
+            for raw_m in re.split(r"[,，;；]+", args.disks):
                 m = raw_m.strip()
                 if not m:
                     continue
+                if not (m.startswith("/") or m == "~" or m.startswith("~/")):
+                    raise SystemExit("ERROR: disk mount must start with '/' or '~': {}".format(m))
                 if len(m) > 1 and m.endswith("/"):
                     m = m.rstrip("/") or "/"
+                if m in seen_m:
+                    continue
+                seen_m.add(m)
                 prev = old_map.get(m, {})
                 entry: Dict[str, Any] = {"mount": m}
-                if idx == 0:
+                if len(new_disks) == 0:
                     entry["primary"] = True
                 entry["warn_gb"] = prev.get("warn_gb", 100)
                 entry["danger_gb"] = prev.get("danger_gb", 50)
@@ -695,11 +737,7 @@ def cmd_secret(args: argparse.Namespace) -> None:
             entry = doc.get(sid) if isinstance(doc.get(sid), dict) else {}
             entry["password"] = pwd
             doc[sid] = entry
-        _atomic_write_json(sec_path, doc)
-        try:
-            os.chmod(sec_path, 0o600)
-        except OSError:
-            pass
+        _atomic_write_json(sec_path, doc, mode=0o600)
     print("OK local secret {} for server '{}' (gitignored, chmod 600)".format("cleared" if args.clear else "saved", sid))
 
 
@@ -754,23 +792,39 @@ def cmd_validate(args: argparse.Namespace) -> None:
             ok = False
             print("FAIL config/{}: {}".format(cfg, exc))
 
-    tpath_global = os.path.join(BASE_DIR, "data", "todos.json")
+    data_dir = "data"
+    try:
+        settings_doc = _load_json(os.path.join(BASE_DIR, "config", "settings.json"), {})
+        if isinstance(settings_doc, dict) and settings_doc.get("data_dir"):
+            data_dir = str(settings_doc["data_dir"])
+    except Exception:
+        pass
+    data_root = data_dir if os.path.isabs(data_dir) else os.path.join(BASE_DIR, data_dir)
+    tpath_global = os.path.join(data_root, "todos.json")
     if os.path.isfile(tpath_global):
         try:
             with open(tpath_global, "r", encoding="utf-8") as fh:
                 json.load(fh)
         except Exception as exc:
             ok = False
-            print("FAIL data/todos.json: {}".format(exc))
+            print("FAIL todos.json: {}".format(exc))
 
-    projects_cfg = _load_json(os.path.join(BASE_DIR, "config", "projects.json"), {})
+    try:
+        projects_cfg = _load_json(os.path.join(BASE_DIR, "config", "projects.json"), {})
+    except Exception:
+        projects_cfg = {}
     target_ids = (
         [args.project]
         if args.project
-        else [p["id"] for p in projects_cfg.get("projects", []) if p.get("id")]
+        else [p["id"] for p in (projects_cfg.get("projects", []) if isinstance(projects_cfg, dict) else []) if isinstance(p, dict) and p.get("id")]
     )
     for pid in target_ids:
-        pdir = _resolve_project_dir(pid)
+        try:
+            pdir = _resolve_project_dir(pid)
+        except Exception as exc:
+            ok = False
+            print("FAIL resolve {}: {}".format(pid, exc))
+            continue
         for fname in ("project.json", "records.json"):
             fpath = os.path.join(pdir, fname)
             if not os.path.isfile(fpath):

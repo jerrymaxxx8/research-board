@@ -1,0 +1,30 @@
+{
+  "servers": [],
+  "real_server_template": {
+    "id": "my-gpu-1",
+    "name": "RTX 3090",
+    "ssh_host": "可选：~/.ssh/config 别名（与下方 ssh 对象二选一或同时填写）",
+    "ssh": {
+      "host": "服务器 IP 或域名",
+      "port": 22,
+      "user": "登录用户名",
+      "auth": "key",
+      "key_path": "~/.ssh/id_ed25519",
+      "proxy_jump": ""
+    },
+    "remote_board_dir": "/data/你的用户名/research_board",
+    "disks": [
+      {
+        "mount": "/data",
+        "primary": true,
+        "warn_gb": 100,
+        "danger_gb": 50
+      },
+      {
+        "mount": "/home",
+        "warn_gb": 100,
+        "danger_gb": 50
+      }
+    ]
+  }
+}

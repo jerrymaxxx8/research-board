@@ -35,6 +35,7 @@ else
   done
 
   if [ "$READY" -ne 1 ]; then
+    rm -f "$PID_FILE"
     echo "启动失败，请查看日志: $LOG_FILE" >&2
     exit 1
   fi

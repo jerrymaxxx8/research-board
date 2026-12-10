@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import contextlib
+import collections
 import fcntl
 import glob
 import hashlib
@@ -25,7 +26,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from remote_probe import RemoteProbeManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.7.13"
 MAX_POST_BYTES = 2 * 1024 * 1024
 
 
@@ -66,10 +67,19 @@ def _read_jsonl_safe(path: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     return items, err
 
 
-def _atomic_write_json(path: str, obj: Any) -> None:
+def _atomic_write_json(path: str, obj: Any, mode: Optional[int] = None) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = "{}.tmp.{}.{}".format(path, os.getpid(), threading.get_ident())
-    with open(tmp, "w", encoding="utf-8") as fh:
+    if mode is not None:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        try:
+            os.chmod(tmp, mode)
+        except OSError:
+            pass
+        fh = os.fdopen(fd, "w", encoding="utf-8")
+    else:
+        fh = open(tmp, "w", encoding="utf-8")
+    with fh:
         json.dump(obj, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     os.replace(tmp, path)
@@ -293,7 +303,9 @@ class BoardContext:
     def save_todos(self, items: List[Dict[str, Any]]) -> Dict[str, Any]:
         cleaned: List[Dict[str, Any]] = []
         now_iso = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        for raw in items:
+        base_ms = int(datetime.now().timestamp() * 1000)
+        seen_ids: Set[str] = set()
+        for idx, raw in enumerate(items):
             if not isinstance(raw, dict):
                 continue
             title = str(raw.get("title", "")).strip()
@@ -303,9 +315,13 @@ class BoardContext:
             due_str = str(due).strip() if due else None
             if due_str and len(due_str) != 10:
                 due_str = None
+            tid = str(raw.get("id") or "td-{}-{}".format(base_ms, idx))
+            while tid in seen_ids:
+                tid = "{}-{}".format(tid, idx)
+            seen_ids.add(tid)
             cleaned.append(
                 {
-                    "id": str(raw.get("id") or "td-{}".format(int(datetime.now().timestamp() * 1000))),
+                    "id": tid,
                     "title": title[:240],
                     "due": due_str,
                     "important": bool(raw.get("important", False)),
@@ -437,7 +453,8 @@ class BoardContext:
 
             srv["disks"] = new_disks
             _atomic_write_json(cfg_path, doc)
-            return 200, {"ok": True, "server_id": sid, "disks": new_disks, "servers": servers}
+        _, merged_servers, _, _ = self.load_configs()
+        return 200, {"ok": True, "server_id": sid, "disks": new_disks, "servers": merged_servers}
 
     def save_server(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """Atomically create or update a server in config/servers.json (+ gitignored local secret for password auth)."""
@@ -473,6 +490,14 @@ class BoardContext:
         ):
             if any(ch in val_txt for ch in ("\n", "\r", "\x00")):
                 return 400, {"ok": False, "error": "{}包含非法字符".format(val_label)}
+        for val_label, val_txt in (
+            ("IP/Host", host),
+            ("用户名", user),
+            ("SSH Alias", ssh_host),
+            ("跳板机", proxy_jump),
+        ):
+            if val_txt.startswith("-"):
+                return 400, {"ok": False, "error": "{}不能以 '-' 开头".format(val_label)}
 
         port_num: Optional[int] = None
         if port_raw:
@@ -483,7 +508,7 @@ class BoardContext:
         raw_disks = body.get("disks")
         parsed_disks: Optional[List[str]] = None
         if raw_disks is not None:
-            items = raw_disks if isinstance(raw_disks, list) else re.split(r"[,，\s]+", str(raw_disks))
+            items = raw_disks if isinstance(raw_disks, list) else re.split(r"[,，;；\s]+", str(raw_disks))
             cleaned: List[str] = []
             seen_d: Set[str] = set()
             for item in items:
@@ -555,6 +580,7 @@ class BoardContext:
             srv.pop("mock_offline", None)
             srv.pop("mock_offline_reason", None)
 
+            prev_ssh = srv.get("ssh") if isinstance(srv.get("ssh"), dict) else {}
             if host or user or auth or key_path or proxy_jump:
                 ssh_obj: Dict[str, Any] = {}
                 if host:
@@ -566,6 +592,10 @@ class BoardContext:
                 ssh_obj["auth"] = auth
                 if auth == "key" and key_path:
                     ssh_obj["key_path"] = key_path
+                if auth == "password" and prev_ssh.get("password_hint"):
+                    ssh_obj["password_hint"] = prev_ssh["password_hint"]
+                if prev_ssh.get("work_dir"):
+                    ssh_obj["work_dir"] = prev_ssh["work_dir"]
                 if proxy_jump:
                     ssh_obj["proxy_jump"] = proxy_jump
                 srv["ssh"] = ssh_obj
@@ -600,20 +630,12 @@ class BoardContext:
                 sec_entry = sec_doc.get(sid) if isinstance(sec_doc.get(sid), dict) else {}
                 sec_entry["password"] = password
                 sec_doc[sid] = sec_entry
-                _atomic_write_json(sec_path, sec_doc)
-                try:
-                    os.chmod(sec_path, 0o600)
-                except OSError:
-                    pass
+                _atomic_write_json(sec_path, sec_doc, mode=0o600)
             elif auth == "key" and os.path.isfile(sec_path):
                 sec_doc, _ = _read_json_safe(sec_path, {})
                 if isinstance(sec_doc, dict) and sid in sec_doc:
                     sec_doc.pop(sid, None)
-                    _atomic_write_json(sec_path, sec_doc)
-                    try:
-                        os.chmod(sec_path, 0o600)
-                    except OSError:
-                        pass
+                    _atomic_write_json(sec_path, sec_doc, mode=0o600)
 
         self.probe_mgr.evict_server_cache(sid, remove_disk=False)
         _, merged_servers, _, _ = self.load_configs()
@@ -643,7 +665,7 @@ class BoardContext:
                 sec_doc, _ = _read_json_safe(sec_path, {})
                 if isinstance(sec_doc, dict) and sid in sec_doc:
                     sec_doc.pop(sid, None)
-                    _atomic_write_json(sec_path, sec_doc)
+                    _atomic_write_json(sec_path, sec_doc, mode=0o600)
 
         # Clean up references in config/projects.json
         pcfg_path = self.projects_cfg_path()
@@ -962,8 +984,8 @@ class BoardContext:
             }
         return {"ok": False, "error": "不支持的归档类型", "items": []}
 
-    def collect_allowed_log_paths(self, project_id: str) -> Set[str]:
-        """Strict whitelist: only log paths registered in records.json or remote runs."""
+    def collect_allowed_log_paths(self, project_id: str, server_id: str = "") -> Set[str]:
+        """Strict whitelist: only log paths registered in records.json or remote runs for the server."""
         allowed: Set[str] = set()
         settings, _, projects, _ = self.load_configs()
         proj = next((p for p in projects if p.get("id") == project_id), None)
@@ -972,11 +994,23 @@ class BoardContext:
         pdir = self.resolve_project_dir(settings, proj)
         rdoc, _ = _read_json_safe(os.path.join(pdir, "records.json"), {})
         for row in rdoc.get("rows", []) if isinstance(rdoc, dict) else []:
-            lp = row.get("log_path") if isinstance(row, dict) else None
-            if lp:
-                allowed.add(lp)
-        for sid in proj.get("servers", []):
-            srv_data = self.probe_mgr._mem_cache.get(sid) or self.probe_mgr._load_disk_cache(sid)
+            if not isinstance(row, dict):
+                continue
+            lp = row.get("log_path")
+            if not lp:
+                continue
+            row_srv = str(row.get("server") or "").strip()
+            if server_id and row_srv and row_srv != server_id:
+                continue
+            allowed.add(lp)
+        cand_sids = [server_id] if server_id else list(proj.get("servers", []))
+        for sid in cand_sids:
+            if not sid:
+                continue
+            with self.probe_mgr._lock:
+                srv_data = self.probe_mgr._mem_cache.get(sid)
+            if not srv_data:
+                srv_data = self.probe_mgr._load_disk_cache(sid)
             if srv_data:
                 for r in srv_data.get("runs_by_project", {}).get(project_id, []):
                     lp = r.get("log_path")
@@ -1178,7 +1212,7 @@ def make_handler(ctx: BoardContext):
                 lines_raw = (qs.get("lines") or ["100"])[0]
                 lines = int(lines_raw) if lines_raw.isdigit() else 100
 
-                allowed = ctx.collect_allowed_log_paths(project_id)
+                allowed = ctx.collect_allowed_log_paths(project_id, server_id=server_id)
                 if not log_path or log_path not in allowed:
                     self._send_json(
                         {"ok": False, "error": "拒绝读取未登记在项目记录中的日志路径", "lines": []},
@@ -1187,16 +1221,23 @@ def make_handler(ctx: BoardContext):
                     return
 
                 _, servers, _, _ = ctx.load_configs()
-                srv = next((s for s in servers if s.get("id") == server_id), None)
-                if srv:
+                if server_id:
+                    srv = next((s for s in servers if s.get("id") == server_id), None)
+                    if not srv:
+                        self._send_json(
+                            {"ok": False, "error": "未找到关联服务器: {}".format(server_id), "lines": []},
+                            status=404,
+                        )
+                        return
                     self._send_json(ctx.probe_mgr.fetch_log_tail(srv, log_path, lines=lines))
                     return
 
                 local_lp = os.path.expanduser(log_path)
                 if os.path.isfile(local_lp):
                     try:
+                        n_lines = max(10, min(300, lines))
                         with open(local_lp, "r", encoding="utf-8", errors="replace") as fh:
-                            tail = fh.read().splitlines()[-max(10, min(300, lines)):]
+                            tail = [ln.rstrip("\r\n") for ln in collections.deque(fh, maxlen=n_lines)]
                         self._send_json(
                             {
                                 "ok": True,
@@ -1219,6 +1260,14 @@ def make_handler(ctx: BoardContext):
             self._send_json({"error": "Not found"}, status=404)
 
         def do_POST(self) -> None:
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not (
+                origin.startswith("http://127.0.0.1:")
+                or origin.startswith("http://localhost:")
+                or origin in ("http://127.0.0.1", "http://localhost")
+            ):
+                self._send_json({"ok": False, "error": "拒绝跨源写请求"}, status=403)
+                return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             body, err = self._read_post_json()
@@ -1299,6 +1348,13 @@ def main() -> None:
     class ReusableThreadingHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = True
         daemon_threads = True
+
+        def handle_error(self, request: Any, client_address: Any) -> None:
+            import sys
+            exc = sys.exc_info()[1]
+            if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+                return
+            super().handle_error(request, client_address)
 
     httpd = ReusableThreadingHTTPServer((host, port), make_handler(ctx))
     print("Research Board V2 listening on http://{}:{}".format(host, port), flush=True)

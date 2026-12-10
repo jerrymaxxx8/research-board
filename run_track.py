@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Zero-dependency remote experiment run tracker (100% Python 3.8+ stdlib).
 
-Usage on server (recommended alias: rt='python3 <dir>/run_track.py'):
-    rt --name s1_kl02 python train.py --kl 0.2
-    rt -p sdft-paper --name dev40_smoke -t smoke -- python eval.py
-    rt -p cs336-r1 --name fsdp2_sft -- bash run_s1.sh
+Usage on server (recommended alias: rr='python3 <dir>/run_track.py'):
+    rr --name s1_kl02 python train.py --kl 0.2
+    rr -p sdft-paper --name dev40_smoke -t smoke -- python eval.py
+    rr -p my-proj --name fsdp2_sft -- bash run_s1.sh
 
 Deploy to a remote server from Mac:
     python3 run_track.py --deploy-server <server_id> [--remote-dir <remote_board_dir>]
@@ -184,7 +184,7 @@ def _build_deploy_cmds(
     if rdir == "~":
         mkdir_target = '"$HOME"'
     elif rdir.startswith("~/"):
-        mkdir_target = '"$HOME/' + rdir[2:].replace('"', '\\"') + '"'
+        mkdir_target = '"$HOME"/' + shlex.quote(rdir[2:])
     else:
         mkdir_target = shlex.quote(rdir)
 
@@ -194,16 +194,20 @@ def _build_deploy_cmds(
     scp_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
 
     if ssh_host:
+        if ssh_host.startswith("-"):
+            raise ValueError("ssh_host cannot start with '-'")
         target = ssh_host
     else:
         host = str(ssh_cfg.get("host") or "").strip()
-        if not host:
-            raise ValueError("server missing ssh_host and ssh.host")
+        if not host or host.startswith("-"):
+            raise ValueError("server missing valid ssh_host or ssh.host")
         user = str(ssh_cfg.get("user") or "").strip()
+        if user.startswith("-"):
+            raise ValueError("ssh.user cannot start with '-'")
         port = ssh_cfg.get("port")
         key_path = str(ssh_cfg.get("key_path") or "").strip()
         proxy_jump = str(ssh_cfg.get("proxy_jump") or "").strip()
-        if proxy_jump:
+        if proxy_jump and not proxy_jump.startswith("-"):
             ssh_opts += ["-J", proxy_jump]
             scp_opts += ["-J", proxy_jump]
         if key_path:
@@ -217,15 +221,17 @@ def _build_deploy_cmds(
         target = "{}@{}".format(user, host) if user else host
 
     dst = "{}:{}/run_track.py".format(target, rdir)
-    ssh_cmd = ["ssh"] + ssh_opts + [target, "mkdir -p {}".format(mkdir_target)]
-    scp_cmd = ["scp"] + scp_opts + [src, dst]
+    ssh_cmd = ["ssh"] + ssh_opts + ["--", target, "mkdir -p {}".format(mkdir_target)]
+    scp_cmd = ["scp"] + scp_opts + ["--", src, dst]
     return ssh_cmd, scp_cmd, target, rdir
 
 
-def _run_deploy(ssh_cmd: List[str], scp_cmd: List[str], target: str, rdir: str) -> int:
+def _run_deploy(ssh_cmd: List[str], scp_cmd: List[str], target: str, rdir: str, is_password_auth: bool = False) -> int:
     mk = subprocess.run(ssh_cmd, text=True)
     if mk.returncode != 0:
         print("ERROR: failed to create remote dir on {}".format(target), file=sys.stderr)
+        if is_password_auth:
+            print("HINT: --deploy-server uses BatchMode=yes (key auth). For password-only servers, copy run_track.py manually or configure SSH key auth first.", file=sys.stderr)
         return mk.returncode
     cp = subprocess.run(scp_cmd, text=True)
     if cp.returncode == 0:
@@ -285,7 +291,8 @@ def _deploy_by_server_id(server_id: str, remote_dir: Optional[str] = None) -> in
     except ValueError as exc:
         print("ERROR: {}".format(exc), file=sys.stderr)
         return 1
-    rc = _run_deploy(ssh_cmd, scp_cmd, target, rdir)
+    is_pw = isinstance(srv.get("ssh"), dict) and str(srv["ssh"].get("auth") or "").lower() == "password"
+    rc = _run_deploy(ssh_cmd, scp_cmd, target, rdir, is_password_auth=is_pw)
     if rc == 0 and _sync_remote_board_dir(cfg_path, server_id, rdir):
         print("OK synced remote_board_dir='{}' -> config/servers.json ({})".format(rdir, server_id))
     return rc
@@ -315,45 +322,30 @@ def _parse_leading_args(argv: List[str]) -> Tuple[Dict[str, Any], List[str]]:
         if tok in ("-h", "--help"):
             print(__doc__)
             sys.exit(0)
-        if tok == "--deploy-server" and i + 1 < n:
-            opts["deploy_server"] = argv[i + 1]
+        if tok in ("--deploy-server", "--remote-dir", "-p", "--project", "-t", "--type", "--base-dir", "--log", "--config", "--metrics", "--name"):
+            if i + 1 >= n:
+                raise SystemExit("ERROR: option '{}' requires a value".format(tok))
+            key_map = {
+                "--deploy-server": "deploy_server",
+                "--remote-dir": "remote_dir",
+                "-p": "project",
+                "--project": "project",
+                "-t": "run_type",
+                "--type": "run_type",
+                "--base-dir": "base_dir",
+                "--log": "log_path",
+                "--config": "config_path",
+                "--metrics": "metrics_path",
+                "--name": "name",
+            }
+            opts[key_map[tok]] = argv[i + 1]
             i += 2
             continue
-        if tok == "--remote-dir" and i + 1 < n:
-            opts["remote_dir"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--deploy" and i + 2 < n:
+        if tok == "--deploy":
+            if i + 2 >= n:
+                raise SystemExit("ERROR: --deploy requires <ssh_host> <remote_board_dir>")
             opts["deploy"] = (argv[i + 1], argv[i + 2])
             return opts, []
-        if tok in ("-p", "--project") and i + 1 < n:
-            opts["project"] = argv[i + 1]
-            i += 2
-            continue
-        if tok in ("-t", "--type") and i + 1 < n:
-            opts["run_type"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--base-dir" and i + 1 < n:
-            opts["base_dir"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--log" and i + 1 < n:
-            opts["log_path"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--config" and i + 1 < n:
-            opts["config_path"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--metrics" and i + 1 < n:
-            opts["metrics_path"] = argv[i + 1]
-            i += 2
-            continue
-        if tok == "--name" and i + 1 < n:
-            opts["name"] = argv[i + 1]
-            i += 2
-            continue
         if tok == "--dry-run":
             opts["dry_run"] = True
             i += 1
@@ -420,10 +412,14 @@ def main() -> int:
 
     proj_dir = os.path.join(base_dir, project_id)
     runs_path = os.path.join(proj_dir, "runs.jsonl")
+    default_log_path = os.path.join(proj_dir, "logs", "{}.log".format(run_id))
+    if not opts["log_path"] and os.path.exists(default_log_path):
+        run_id = "{}_{}".format(run_id, os.getpid())
+        default_log_path = os.path.join(proj_dir, "logs", "{}.log".format(run_id))
     log_path = (
         os.path.abspath(os.path.expanduser(opts["log_path"]))
         if opts["log_path"]
-        else os.path.join(proj_dir, "logs", "{}.log".format(run_id))
+        else default_log_path
     )
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
 
@@ -440,12 +436,17 @@ def main() -> int:
         proc_ref = child_holder.get("proc")
         if proc_ref and proc_ref.poll() is None:
             try:
-                proc_ref.send_signal(signum)
+                os.killpg(proc_ref.pid, signum)
             except Exception:
-                pass
+                try:
+                    proc_ref.send_signal(signum)
+                except Exception:
+                    pass
 
     signal.signal(signal.SIGINT, _handle_sig)
     signal.signal(signal.SIGTERM, _handle_sig)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, _handle_sig)
 
     proc = subprocess.Popen(
         cmd,
@@ -453,9 +454,12 @@ def main() -> int:
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        start_new_session=True,
     )
     child_holder["proc"] = proc
 
+    cmd_str = " ".join(shlex.quote(c) for c in cmd)
+    gpus_str = env.get("CUDA_VISIBLE_DEVICES", "")
     start_record: Dict[str, Any] = {
         "run_id": run_id,
         "project_id": project_id,
@@ -463,11 +467,11 @@ def main() -> int:
         "status": "running",
         "started_at": started_at,
         "host": socket.gethostname(),
-        "gpus": env.get("CUDA_VISIBLE_DEVICES", ""),
+        "gpus": gpus_str,
         "pid": proc.pid,
         "tmux_session": tmux_session,
         "cwd": cwd,
-        "command": " ".join(shlex.quote(c) for c in cmd),
+        "command": cmd_str,
         "git_commit": git_commit,
         "git_dirty": git_dirty,
         "log_path": log_path,
@@ -477,16 +481,30 @@ def main() -> int:
     _append_jsonl_locked(runs_path, start_record)
 
     # Stream output live to terminal + log file (use os.read so small lines flush immediately, never blocking for 4KB)
+    stdout_broken = False
     try:
         with open(log_path, "wb") as log_fh:
             assert proc.stdout is not None
             stdout_fd = proc.stdout.fileno()
             while True:
-                chunk = os.read(stdout_fd, 4096)
+                try:
+                    chunk = os.read(stdout_fd, 4096)
+                except InterruptedError:
+                    continue
                 if not chunk:
                     break
-                sys.stdout.buffer.write(chunk)
-                sys.stdout.buffer.flush()
+                if not stdout_broken:
+                    try:
+                        sys.stdout.buffer.write(chunk)
+                        sys.stdout.buffer.flush()
+                    except (BrokenPipeError, OSError):
+                        stdout_broken = True
+                        try:
+                            devnull_fd = os.open(os.devnull, os.O_WRONLY)
+                            os.dup2(devnull_fd, sys.stdout.fileno())
+                            os.close(devnull_fd)
+                        except OSError:
+                            pass
                 log_fh.write(chunk)
                 log_fh.flush()
     finally:
@@ -504,11 +522,17 @@ def main() -> int:
     end_record: Dict[str, Any] = {
         "run_id": run_id,
         "project_id": project_id,
+        "run_type": opts["run_type"],
         "status": status,
         "exit_code": exit_code,
+        "started_at": started_at,
         "finished_at": finished_at,
         "duration_sec": round(elapsed, 1),
         "duration": _format_duration(elapsed),
+        "gpus": gpus_str,
+        "tmux_session": tmux_session,
+        "command": cmd_str,
+        "log_path": log_path,
         "error_tail": _extract_clean_error_tail(log_path, 15) if status == "failed" else [],
     }
     if opts["metrics_path"] and os.path.isfile(os.path.expanduser(opts["metrics_path"])):

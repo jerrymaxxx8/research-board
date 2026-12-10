@@ -27,6 +27,10 @@ if kill -0 "$PID" 2>/dev/null; then
         fi
         sleep 0.25
       done
+      if kill -0 "$PID" 2>/dev/null; then
+        echo "警告：Research Board (PID ${PID}) 在 2s 内未退出，保留 PID 文件以便重试或手动终止。" >&2
+        exit 1
+      fi
       echo "已停止 Research Board (PID ${PID})。"
       ;;
     *)
