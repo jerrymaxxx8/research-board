@@ -1,0 +1,63 @@
+{
+  "servers": [
+    {
+      "id": "gpu-3090",
+      "name": "Lab-A · RTX 3090",
+      "ssh_host": "mock-gpu-3090",
+      "mock": true,
+      "remote_board_dir": "/data/YOUR_NAME/research_board",
+      "disks": [
+        {
+          "mount": "/data",
+          "primary": true,
+          "warn_gb": 80,
+          "danger_gb": 25
+        },
+        {
+          "mount": "/home",
+          "warn_gb": 10,
+          "danger_gb": 2
+        }
+      ]
+    },
+    {
+      "id": "gpu-a800",
+      "name": "Lab-B · A800",
+      "ssh_host": "mock-gpu-a800",
+      "mock": true,
+      "remote_board_dir": "/data/YOUR_NAME/research_board",
+      "disks": [
+        {
+          "mount": "/data",
+          "primary": true,
+          "warn_gb": 120,
+          "danger_gb": 40
+        },
+        {
+          "mount": "/home",
+          "warn_gb": 10,
+          "danger_gb": 2
+        }
+      ]
+    }
+  ],
+  "real_server_template": {
+    "id": "my-gpu-1",
+    "name": "真实服务器展示名",
+    "ssh_host": "填 ~/.ssh/config 里的主机别名（不要放私钥）",
+    "remote_board_dir": "/data/你的用户名/research_board",
+    "disks": [
+      {
+        "mount": "/data",
+        "primary": true,
+        "warn_gb": 80,
+        "danger_gb": 25
+      },
+      {
+        "mount": "/home",
+        "warn_gb": 10,
+        "danger_gb": 2
+      }
+    ]
+  }
+}

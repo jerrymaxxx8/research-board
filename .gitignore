@@ -8,4 +8,4 @@ __pycache__/
 config/servers.json
 config/projects.json
 config/.servers.secrets.json
-data/
+/data/

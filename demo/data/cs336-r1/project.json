@@ -1,0 +1,88 @@
+{
+  "title": "CS336 · R1 蒸馏复现",
+  "goal": "用 DeepSeek-R1 解题数据 SFT Qwen2.5-Math-1.5B（手写 FSDP2），MATH-500 基线 52.4%，官方蒸馏参考 63.6%",
+  "stage": "2d-2 ③ · 真数据分片 + 梯度累积验证",
+  "updated_at": "2026-12-07 19:40",
+  "decisions": [
+    {
+      "id": "g",
+      "title": "11-29 逐题明细已误清，是否重跑补齐？",
+      "urgency": "now",
+      "context": "汇总分 58.6% 仍在，但缺逐题 JSONL 做 Bad Case 对照。",
+      "options": [
+        {
+          "key": "1",
+          "label": "重跑一次补齐逐题明细 (A800 1 卡)",
+          "recommended": true,
+          "cost": "约 35m · 零改动"
+        },
+        {
+          "key": "2",
+          "label": "不重跑，仅分析下一版 2d-2 结果",
+          "recommended": false,
+          "cost": "0 算力"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "f",
+      "title": "梯度累积期间是否开启 FSDP2 no_sync？",
+      "urgency": "normal",
+      "context": "目前每小步 all-reduce 占总步时约 18%。",
+      "options": [
+        {
+          "key": "1",
+          "label": "开启 no_sync 仅末步同步",
+          "recommended": true,
+          "cost": "提速 ~15% · 补 1 单测"
+        },
+        {
+          "key": "2",
+          "label": "维持每小步同步，保持最简",
+          "recommended": false,
+          "cost": "零改动 · 略慢"
+        }
+      ],
+      "status": "open"
+    },
+    {
+      "id": "a",
+      "title": "评测采样温度选 greedy (0.0) 还是官方推荐 0.6？",
+      "urgency": "now",
+      "timing": "建立基线前",
+      "context": "DeepSeek-R1 报告在 MATH-500 使用 temp=0.6、top_p=0.95。",
+      "options": [
+        { "key": "1", "label": "对齐官方 temp=0.6, top_p=0.95, seed=42", "recommended": true, "cost": "直接可比官方 63.6%" }
+      ],
+      "status": "resolved",
+      "chosen": "1",
+      "resolved_at": "2026-12-03 20:15",
+      "resolution_note": "统一 temp=0.6, top_p=0.95, seed=42"
+    }
+  ],
+  "roadmap": [
+    {
+      "title": "2d-1 评测脚手架与基线打分",
+      "status": "done",
+      "note": "12-03 · 基线 52.4%",
+      "steps": [
+        { "text": "统一 MATH-500 采样参数（temp=0.6, seed=42）", "status": "done", "note": "决策 #a" },
+        { "text": "跑通 Qwen2.5-Math-1.5B 零微调基线", "status": "done", "note": "52.4%" }
+      ]
+    },
+    {
+      "title": "2d-2 手写 FSDP2 训练主循环",
+      "status": "active",
+      "steps": [
+        { "text": "参数切分与前反向通信", "status": "done" },
+        { "text": "真数据分片 + 梯度累积 8 步", "status": "active" },
+        { "text": "全局 token loss 与多卡全量 SFT", "status": "todo" }
+      ]
+    },
+    {
+      "title": "2d-3 全量 MATH-500 评测与错题复盘",
+      "status": "todo"
+    }
+  ]
+}

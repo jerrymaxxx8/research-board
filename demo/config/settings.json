@@ -1,0 +1,9 @@
+{
+  "host": "127.0.0.1",
+  "port": 9998,
+  "remote_cooldown_sec": 30,
+  "ssh_connect_timeout_sec": 4,
+  "ssh_total_timeout_sec": 8,
+  "data_dir": "data",
+  "cache_dir": ".cache"
+}

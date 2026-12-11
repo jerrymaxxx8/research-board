@@ -1,0 +1,19 @@
+{
+  "title": "指令微调数据清洗 v1",
+  "goal": "清洗 120k 混合指令集并输出去重后的 Parquet 训练集（已完结归档）",
+  "stage": "已完结 · 产出 clean_sft_92k.parquet",
+  "updated_at": "2026-11-26 18:10",
+  "decisions": [],
+  "roadmap": [
+    {
+      "title": "格式统一与 MinHash 去重",
+      "status": "done",
+      "note": "11-24 · 120k → 96k"
+    },
+    {
+      "title": "长度过滤与质量抽检",
+      "status": "done",
+      "note": "11-26 · 最终留 92k 条"
+    }
+  ]
+}
