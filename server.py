@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from remote_probe import RemoteProbeManager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-APP_VERSION = "0.7.13"
+APP_VERSION = "0.7.14"
 MAX_POST_BYTES = 2 * 1024 * 1024
 
 

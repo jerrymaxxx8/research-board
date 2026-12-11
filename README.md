@@ -10,7 +10,7 @@ Projects, roadmaps, decisions, experiment records and GPU servers on one dark pa
 
 [![Python 3.8+ stdlib](https://img.shields.io/badge/Python-3.8%2B%20stdlib%20only-3776AB)](#how-it-works)
 [![Local only](https://img.shields.io/badge/listens%20on-127.0.0.1-2da44e)](#privacy-and-security)
-[![Version](https://img.shields.io/badge/version-0.7.13-8250df)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.14-8250df)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
 
 **English** · [简体中文](README_zh.md)

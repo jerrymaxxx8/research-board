@@ -10,7 +10,7 @@
 
 [![只用 Python 3.8+ 标准库](https://img.shields.io/badge/Python-3.8%2B%20stdlib%20only-3776AB)](#工作原理)
 [![只在本机](https://img.shields.io/badge/listens%20on-127.0.0.1-2da44e)](#隐私与安全)
-[![版本](https://img.shields.io/badge/version-0.7.13-8250df)](CHANGELOG.md)
+[![版本](https://img.shields.io/badge/version-0.7.14-8250df)](CHANGELOG.md)
 [![许可证：MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
 
 [English](README.md) · **简体中文**
