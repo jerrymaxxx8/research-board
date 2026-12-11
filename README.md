@@ -15,29 +15,117 @@ Projects, roadmaps, decisions, experiment records and GPU servers on one dark pa
 
 **English** · [简体中文](README_zh.md)
 
-[Screenshots](#screenshots) · [Features](#what-it-does) · [Try the demo](#try-the-demo) · [Install](#install) · [Servers](#add-gpu-servers) · [Agents](#connect-a-project-to-an-ai-agent) · [How it works](#how-it-works)
+[Tour](#feature-tour) · [Try the demo](#try-the-demo) · [Install](#install) · [Servers](#add-gpu-servers) · [Agents](#connect-a-project-to-an-ai-agent) · [How it works](#how-it-works)
 
 </div>
 
 > [!NOTE]
 > The interface, the agent guide and the changelog are in Chinese. Everything in the screenshots is sample data from [`demo/`](demo/): the projects, servers and people are made up.
 
-## Screenshots
+## At a glance
 
-<p align="center"><img src="docs/assets/overview.png" alt="Global overview: focus projects with badges for running, failed, decision needed and records to add, and a to-do list grouped into today, upcoming and notes" width="100%"></p>
+<p align="center"><img src="docs/assets/overview.png" alt="Home: focused projects with running, error, decision and to-record badges, and a to-do list grouped into today, upcoming and notes" width="100%"></p>
 
-<p align="center"><img src="docs/assets/project.png" alt="Project page: remote runs on two GPU servers with one out-of-memory failure, three finished runs waiting to be recorded, decisions for you and the roadmap" width="100%"></p>
+The board has three kinds of page: Home, Servers, and one page per project. The left sidebar switches between them. Every page has search, copy-for-AI and refresh at the top.
 
-<p align="center"><img src="docs/assets/servers.png" alt="Server Resources page: two servers with four GPUs each, colored green for our runs, red for a failure, yellow for other people and grey for idle, with free disk space per path" width="100%"></p>
+<p align="center"><img src="docs/assets/page-map.svg" alt="Page map: Home holds focused projects and the to-do list; Servers holds GPU cards, free disk and the add or edit server form; a project page has Overview, Records and Timeline tabs, and Overview holds remote runs, runs to record, decisions and the roadmap" width="100%"></p>
 
-## What it does
+## Feature tour
 
-- **Global overview.** Projects come into focus only while they have a run going, a failure, a decision waiting or finished runs to record. Next to them is a to-do list grouped into today, upcoming and notes.
-- **Projects.** Each project has an overview (remote runs, decisions for you, roadmap), an experiment table and a timeline. The roadmap only plans the next one or two stages.
-- **Experiment records.** Each run gets a time, a name, a tag and a note; metrics and parameters live in a drawer. Pin your baselines and compare up to five runs side by side.
-- **GPU servers.** One SSH call per server shows every GPU, who is using it, how long it has run and how much disk is left. Runs that finished on a server but are not in the table yet appear as "to record".
-- **One color language.** Green: our run is healthy. Red: our run failed, a disk is under 50 GB, or something is urgent. Yellow: someone else holds the GPU. Blue: finished and waiting to be recorded. Purple: server offline, showing the last cached snapshot. Grey: idle.
-- **Made for working with agents.** Copy buttons turn the current state into a prompt: project context (brief or detailed), fill in finished runs, debug a failure, compare runs, reply to a decision. Agents write back through `board.py`, which locks files, writes atomically and validates.
+Button names below are given in English, with the Chinese label you see on screen in brackets.
+
+### Home
+
+The first page answers one question: what needs me right now? (See the screenshot above.)
+
+- **Focused projects** lists only projects with a run going, an error, a decision waiting or a finished run to record. Badges say how many of each. Quiet projects take no space. Click a name to open the project.
+- **To-do list**, grouped into today, upcoming and notes, with finished items folded at the bottom. When you add one you can set a date and mark it important; overdue items turn red. Each item can hold a note.
+
+### Project page
+
+Each project has an **Overview**, **Records** and **Timeline** tab. The overview is made of the four panels below.
+
+<p align="center"><img src="docs/assets/project.png" alt="Project overview: remote runs, runs to record, decisions and roadmap" width="100%"></p>
+
+#### Remote runs
+
+<p align="center"><img src="docs/assets/remote.png" alt="Remote runs: on Lab-A GPU 0 a run failed with an out-of-memory error; on Lab-A GPU 1 and Lab-B GPU 1 runs are going, with memory, utilization, duration and launch command" width="100%"></p>
+
+Which GPUs on this project's servers are running our experiments: memory, utilization, run time, launch command and tmux session are on each card. Free disk per path sits beside the server name and turns red under 50G.
+
+When a run fails, its card turns red and shows the last error line. **Copy debug** (复制排错) packs up the failure for the AI; **Clear** (清除) dismisses it once you have seen it.
+
+#### To record
+
+<p align="center"><img src="docs/assets/unrecorded.png" alt="To record: three runs that finished on the servers but are not in the records yet, grouped by server, each with copy backfill and ignore buttons" width="100%"></p>
+
+Runs that finished on a server but are not in the records yet show up here in blue. Copy them for the AI one at a time (**复制补录**) or all at once (**复制全部**); runs not worth keeping can be ignored (**忽略**).
+
+#### Decisions and roadmap
+
+<p align="center"><img src="docs/assets/decisions.png" alt="Left, decisions: two questions, each with two options, a recommended mark and a cost note, the first marked urgent. Right, roadmap: four stages, the current one expanded into three steps" width="100%"></p>
+
+- **Decisions**: when the AI needs you to choose, it writes a card with the context, the options, its recommendation and what each option costs. Urgent ones carry a red mark. Pick an option, add a note if you like, and press **Decided** (已决定); it moves to the decision history. **Copy all selected** (复制全部已选) hands your choices back to the AI in one go.
+- **Roadmap** plans only the next one or two stages. The current stage opens into small steps you tick off; finished stages fold into one line.
+
+### Records
+
+<p align="center"><img src="docs/assets/records.png" alt="Records table: time, experiment name, colored tag and note; two baselines pinned at the top, three rows selected, with clear selection and side-by-side buttons" width="100%"></p>
+
+- One row per experiment: time, name, tag and a one-line note. Click a tag or note to edit it in place; tags come in five colors.
+- **Pin** key results, such as the baseline and the main-table run, so they always stay on top.
+- Only the most recent rows show at first. `17/20` on the tab means 17 of 20 are shown; load more at the bottom of the table.
+- **Select** up to five rows and press **Side by side** (并排对比).
+
+Click any row to slide out the **detail drawer**: metrics, key parameters, the command to reproduce it, and the last 100 log lines, fetched from the server when you ask.
+
+<p align="center"><img src="docs/assets/drawer.png" alt="Detail drawer: metrics, key parameters, reproduce command and a button to show the last 100 log lines" width="62%"></p>
+
+**Side by side** lines up the selected runs as columns, metric by metric and parameter by parameter. Turn on **only differences** (仅显示不同项) to hide the rows that are the same.
+
+<p align="center"><img src="docs/assets/compare.png" alt="Three runs side by side: metrics and parameters row by row, with only differences turned on" width="100%"></p>
+
+### Timeline
+
+<p align="center"><img src="docs/assets/timeline.png" alt="Timeline: a newest-first progress log with one sentence per entry, a checkbox and a copy button on each row" width="100%"></p>
+
+The project's progress log, newest first, one sentence per entry: what was started, what came out, what was decided. The AI writes it; you can pin an entry, or select several and copy them together. Older entries are archived and load at the bottom when you need them.
+
+### Servers
+
+<p align="center"><img src="docs/assets/servers.png" alt="Servers page: two servers with four GPUs each; green is our run, red a failure, yellow someone else, gray idle, with free disk per path" width="100%"></p>
+
+Every GPU on every server on one page: who is on it, memory and utilization, and for how long. Cards running our experiments are clickable and jump to their project. Servers can be edited, reordered or folded.
+
+When a server cannot be reached the board does not go blank: its cards turn purple and show the last snapshot and its time, with a **Retry** (重试) button.
+
+<p align="center"><img src="docs/assets/offline.png" alt="Lab-B offline: its four GPUs shown in purple from the last snapshot, with the snapshot time and a retry button beside the name" width="100%"></p>
+
+Adding a server is a form on the page: SSH alias or address, user, key or password, disks to watch, the remote board folder and a jump host.
+
+<p align="center"><img src="docs/assets/add-server.png" alt="Add server form: display name, IP or host, port, user, key or password, key path, disks to watch, remote board folder, jump host and SSH alias" width="55%"></p>
+
+### Search
+
+<p align="center"><img src="docs/assets/search.png" alt="Searching for KL 消融: results from the records, each with its project, tag and time, matches highlighted" width="70%"></p>
+
+Search looks through the records and timelines of every project, archived timeline entries included. Narrow it to one project or one kind; several words must all match, and matches are highlighted. Opened from a project page, it searches that project by default.
+
+### Working with an AI agent
+
+The board runs no AI itself. The AI writes to the board with `board.py` from your coding session; you read, tick and decide on the page, and when the AI should take over you press a copy button and paste the prepared prompt back into the session. Here is one experiment from start to record:
+
+<p align="center"><img src="docs/assets/run-lifecycle.svg" alt="Run lifecycle: the AI starts a run through run_track.py and it shows green while running; when it finishes it turns blue in To record, you copy the backfill prompt to the AI and it writes the record and timeline with board.py; when it errors it turns red, you copy the debug prompt to the AI and it fixes and restarts the run" width="100%"></p>
+
+The copy buttons cover project context (short for everyday follow-ups, detailed for the next day or a different model), backfilling runs, debugging failures, a single run, a comparison, selected log entries, and your decisions.
+
+A new project starts from **+ 接入** (onboard) in the sidebar: pick its servers, copy the onboarding prompt to the AI, and it does the rest (see [Connect a project](#connect-a-project-to-an-ai-agent)). Writing-only projects without servers work too; with no records, a project page shows only the Overview and Timeline tabs.
+
+<p align="center"><img src="docs/assets/onboard.png" alt="Onboard dialog: tick the servers the project uses, then copy the onboarding prompt" width="55%"></p>
+
+### Colors
+
+<p align="center"><img src="docs/assets/colors.svg" alt="Colors: green is our run going; red needs you, for a failed run, under 50G free disk, an urgent decision or an overdue to-do; yellow is someone else's; blue is finished and waiting to be recorded; purple is an offline server showing its cached snapshot; gray is idle" width="100%"></p>
 
 ## Try the demo
 

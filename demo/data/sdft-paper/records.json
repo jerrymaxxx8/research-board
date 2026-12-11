@@ -7,6 +7,10 @@
       "name": "SDFT S1 全量正式版",
       "run_id": "20261206_0945_s1_full_v1",
       "pinned": true,
+      "tag": {
+        "text": "主表",
+        "level": "green"
+      },
       "note": "相对基线 68.2% 稳定提升 +6.6%，KL 降 0.35，显存稳定在 9.8G。",
       "metrics": {
         "关键改动": "文章+答案 · KL=0.2",
@@ -33,6 +37,10 @@
       "date": "2026-12-06",
       "name": "SDFT S1 高学习率探索",
       "run_id": "20261206_0810_s1_lr5e5",
+      "tag": {
+        "text": "放弃",
+        "level": "gray"
+      },
       "note": "学习率偏高导致 KL 偏大、得分低于 2e-5；且跑时工作区有未提交修改。",
       "metrics": {
         "关键改动": "lr 提至 5e-5",
@@ -59,6 +67,10 @@
       "date": "2026-12-07",
       "name": "SDFT S1 扩大微批",
       "run_id": "20261207_0218_s1_bs32_oom",
+      "tag": {
+        "text": "OOM",
+        "level": "red"
+      },
       "note": "遇到 8.6k 超长论文样本时在第 42 步爆 3090 显存，需保持 micro_bs=2。",
       "metrics": {
         "关键改动": "micro_bs=4 提速尝试",
@@ -110,6 +122,10 @@
       "name": "DCD 基线 (pre_s1)",
       "run_id": "20261204_1800_dcd_base",
       "pinned": true,
+      "tag": {
+        "text": "基线",
+        "level": "blue"
+      },
       "note": "旧结果已完整备份至 outputs/dcd_dev40.pre_s1.*。",
       "metrics": {
         "关键改动": "未迁移 SDFT 原始基线",
@@ -136,6 +152,10 @@
       "date": "2026-12-06",
       "name": "S1 KL=0.15 扫描",
       "run_id": "20261206_s1_kl015",
+      "tag": {
+        "text": "KL 消融",
+        "level": "orange"
+      },
       "note": "kl=0.15 次优，略低于 0.2。",
       "metrics": {
         "关键改动": "kl_coef=0.15",
@@ -158,6 +178,10 @@
       "date": "2026-12-06",
       "name": "S1 KL=0.30 扫描",
       "run_id": "20261206_s1_kl030",
+      "tag": {
+        "text": "KL 消融",
+        "level": "orange"
+      },
       "note": "强 KL 压低漂移，但限制了提点空间。",
       "metrics": {
         "关键改动": "kl_coef=0.30",
@@ -180,6 +204,10 @@
       "date": "2026-12-06",
       "name": "S1 KL=0.50 扫描",
       "run_id": "20261206_s1_kl050",
+      "tag": {
+        "text": "KL 消融",
+        "level": "orange"
+      },
       "note": "KL 过强，行为逼近原基线模型。",
       "metrics": {
         "关键改动": "kl_coef=0.50",
@@ -202,6 +230,10 @@
       "date": "2026-12-06",
       "name": "S1 复现性检查 (seed=7)",
       "run_id": "20261206_s1_seed7",
+      "tag": {
+        "text": "复现",
+        "level": "gray"
+      },
       "note": "跨种子方差仅 0.3%，结论稳健。",
       "metrics": {
         "关键改动": "更换随机种子 seed=7",
@@ -224,6 +256,10 @@
       "date": "2026-12-06",
       "name": "S1 复现性检查 (seed=123)",
       "run_id": "20261206_s1_seed123",
+      "tag": {
+        "text": "复现",
+        "level": "gray"
+      },
       "note": "三组种子均值 74.6% ± 0.15%。",
       "metrics": {
         "关键改动": "更换随机种子 seed=123",
@@ -334,6 +370,10 @@
       "date": "2026-12-06",
       "name": "S1 输入消融（仅文章）",
       "run_id": "20261206_s1_no_ans",
+      "tag": {
+        "text": "输入消融",
+        "level": "orange"
+      },
       "note": "说明答案引导贡献约 +3.4%。",
       "metrics": {
         "关键改动": "移除参考答案引导",
@@ -444,6 +484,10 @@
       "date": "2026-12-06",
       "name": "S1 FP16 精度测试",
       "run_id": "20261206_s1_fp16_nan",
+      "tag": {
+        "text": "NaN",
+        "level": "red"
+      },
       "note": "长序列下 fp16 在第 8 步出现 NaN，锁死 bf16。",
       "metrics": {
         "关键改动": "bf16 → fp16",

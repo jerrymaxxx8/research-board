@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330">
+<rect x="1" y="1" width="998" height="328" rx="14" fill="#14161c" stroke="#2a2e38"/>
+<text x="30" y="38" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f5f7">Each color means the same thing everywhere on the board</text>
+<rect x="24" y="60" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="24" y="60" width="4" height="72" rx="2" fill="#34d399"/>
+<circle cx="50" cy="87" r="6" fill="#34d399"/>
+<text x="66" y="92" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#34d399">Green</text><text x="132" y="92" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Our run is going</text>
+<text x="66" y="116" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">GPU cards, Remote runs, "running" on Home</text>
+<rect x="506" y="60" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="506" y="60" width="4" height="72" rx="2" fill="#f87171"/>
+<circle cx="532" cy="87" r="6" fill="#f87171"/>
+<text x="548" y="92" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#f87171">Red</text><text x="614" y="92" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Needs you</text>
+<text x="548" y="116" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">failed run · under 50G free · urgent decision · overdue to-do</text>
+<rect x="24" y="146" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="24" y="146" width="4" height="72" rx="2" fill="#f59e0b"/>
+<circle cx="50" cy="173" r="6" fill="#f59e0b"/>
+<text x="66" y="178" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#f59e0b">Yellow</text><text x="132" y="178" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Someone else's</text>
+<text x="66" y="202" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">shows their user name and process</text>
+<rect x="506" y="146" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="506" y="146" width="4" height="72" rx="2" fill="#60a5fa"/>
+<circle cx="532" cy="173" r="6" fill="#60a5fa"/>
+<text x="548" y="178" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#60a5fa">Blue</text><text x="614" y="178" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Finished, to record</text>
+<text x="548" y="202" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">ended on the server, not yet in Records</text>
+<rect x="24" y="232" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="24" y="232" width="4" height="72" rx="2" fill="#a78bfa"/>
+<circle cx="50" cy="259" r="6" fill="#a78bfa"/>
+<text x="66" y="264" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#a78bfa">Purple</text><text x="132" y="264" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Server offline</text>
+<text x="66" y="288" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">shows the last cached snapshot, with Retry</text>
+<rect x="506" y="232" width="466" height="72" rx="9" fill="#1b1e26" stroke="rgba(255,255,255,0.10)"/>
+<rect x="506" y="232" width="4" height="72" rx="2" fill="#848b9b"/>
+<circle cx="532" cy="259" r="6" fill="#848b9b"/>
+<text x="548" y="264" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#848b9b">Gray</text><text x="614" y="264" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#f4f5f7">Idle</text>
+<text x="548" y="288" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#b4b9c5">no process on this GPU</text>
+</svg>
